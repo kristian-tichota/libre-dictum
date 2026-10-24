@@ -161,7 +161,7 @@ class DwellSettings:
     """When a stopped head clicks: seconds still, and the two angles in degrees."""
 
     seconds: float = 0.8
-    radius: float = 0.65
+    radius: float = 2.0
     arrival: float = 6.5
 
 

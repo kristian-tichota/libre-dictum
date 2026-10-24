@@ -353,7 +353,7 @@ and 16 s, enumerating again each time, after which the reload phrase is the reco
 | `ht_speed_power` | number | `1.5` | A value above 1 gives slow movement near the dead zone and faster movement further out. |
 | `ht_invert_x`, `ht_invert_y` | boolean | `false` | |
 | `ht_dwell_seconds` | number or `null` | `null` | Seconds a stopped head waits before it clicks. See [Dwell click](#dwell-click). |
-| `ht_dwell_angle` | number | `0.65` | Degrees the head may wander while it counts as stopped. |
+| `ht_dwell_angle` | number | `2.0` | Degrees the head may wander while it counts as stopped. |
 | `ht_dwell_arrival_angle` | number | `6.5` | Degrees the head MUST have travelled in the second before the stop. `0` lets any stop click. |
 
 The three dwell settings apply only under `absolute`. Every other setting except `ht_enabled`,
@@ -405,7 +405,8 @@ A mode with `ht_dwell_seconds` left-clicks where the head stops. A stop is a pos
 `ht_dwell_angle` of its own running mean, and it clicks only when it **arrives**: the head MUST have
 been at least `ht_dwell_arrival_angle` away at some point in the second before the stop began. A
 drift or a small shift therefore never clicks, while a deliberate move followed by a correction
-does. Each stop clicks once, and another click needs the head to leave the stop and arrive again.
+does. An arrival clicks once: a stop that breaks before it clicks hands the arrival to the next
+stop, and another click needs the head to leave and arrive again.
 
 For the first half of the dwell nothing is drawn. In the second half a ring fills around the
 pointer, and the pointer moves onto the stop's mean pose and is held there, so the click lands at

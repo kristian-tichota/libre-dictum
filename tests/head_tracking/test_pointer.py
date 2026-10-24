@@ -250,8 +250,8 @@ class TestDwell:
         ]
 
     def turn(self, degrees=10.0, start=0.0):
-        """A turn at 40 degrees a second, every frame further than the stop radius."""
-        frames = round(abs(degrees) / 40.0 * 60)
+        """A turn at 150 degrees a second, every frame further than the stop radius."""
+        frames = round(abs(degrees) / 150.0 * 60)
         return [(start + degrees * i / frames, 0.0) for i in range(frames)]
 
     def still(self, seconds, yaw=10.0, wander=0.0):
@@ -278,16 +278,26 @@ class TestDwell:
     def test_holding_still_after_the_click_does_not_click_again(self):
         assert self.clicks(self.run(self.turn() + self.still(3.0))) == 1
 
+    def test_wander_after_the_click_does_not_click_again(self):
+        steps = self.run(self.turn() + self.still(1.2) + self.still(0.9, yaw=13.0))
+        assert self.clicks(steps) == 1
+
     def test_leaving_before_the_dwell_ends_takes_the_ring_away(self):
-        steps = self.run(self.turn() + self.still(0.6) + [(12.0, 0.0)])
+        steps = self.run(self.turn() + self.still(0.6) + [(13.0, 0.0)])
         assert steps[-2].ring is not None
         assert steps[-1].ring is None
         assert self.clicks(steps) == 0
 
     def test_a_correction_just_after_the_move_still_clicks(self):
-        steps = self.run(self.turn() + self.still(0.3) + self.still(0.9, yaw=11.5))
+        steps = self.run(self.turn() + self.still(0.3) + self.still(0.9, yaw=13.0))
         assert self.clicks(steps) == 1
-        assert [step.yaw for step in steps if step.click] == [pytest.approx(11.5)]
+        assert [step.yaw for step in steps if step.click] == [pytest.approx(13.0)]
+
+    def test_wander_that_breaks_a_stop_does_not_spend_the_arrival(self):
+        poses = self.turn() + self.still(0.6) + self.still(0.6, yaw=13.0)
+        steps = self.run(poses + self.still(0.9, yaw=16.0))
+        assert self.clicks(steps) == 1
+        assert [step.yaw for step in steps if step.click] == [pytest.approx(16.0)]
 
     def test_the_ring_fills_over_the_second_half_of_the_dwell(self):
         travel = self.turn()

@@ -409,7 +409,7 @@ class TestDwellClick:
 
     def dwell(self, app, seconds=0.9):
         """A ten-degree turn from the first pose seen, then the head still for seconds."""
-        turn = [-10.0 * i / 15 for i in range(15)]
+        turn = [-10.0 * i / 4 for i in range(4)]
         self.point(app, turn + [-10.0] * round(seconds * 60), fresh=True)
 
     def test_a_stop_after_a_move_clicks_and_holds_the_pointer_there(self, app, backend):

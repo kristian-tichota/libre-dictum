@@ -39,6 +39,11 @@ class _Stop:
     clicked_at: tuple[float, float] | None = None
 
     @property
+    def unspent(self) -> bool:
+        """Armed, and not clicked yet."""
+        return self.armed and self.clicked_at is None
+
+    @property
     def mean(self) -> tuple[float, float]:
         return self.yaw_total / self.frames, self.pitch_total / self.frames
 
@@ -70,7 +75,7 @@ class Dwell:
             stop = self._stop = _Stop(
                 since=at,
                 typed=typed,
-                armed=self._arrived(yaw, pitch),
+                armed=(stop is not None and stop.unspent) or self._arrived(yaw, pitch),
                 yaw_total=yaw,
                 pitch_total=pitch,
             )

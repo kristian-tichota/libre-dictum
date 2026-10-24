@@ -22,14 +22,24 @@ Feature: Clicking by holding the head still
       When my head turns 10 degrees and holds still for 3 seconds
       Then the left mouse button is clicked once
 
+    Scenario: Wander after the click does not click again
+      When my head turns 10 degrees, holds still for 1.2 seconds and shifts 3 degrees
+      And it holds still for 0.8 seconds
+      Then the left mouse button is clicked once
+
     Scenario: Leaving the stop before the dwell ends cancels it
-      When my head turns 10 degrees, holds still for 0.6 seconds and turns 2 degrees
+      When my head turns 10 degrees, holds still for 0.6 seconds and turns 3 degrees
       Then the ring is taken away and nothing is clicked
 
     Scenario: A correction just after the move still clicks
       # The arrival is any travel in the second before the stop, so a stop that follows a short
       # correction keeps it.
-      When my head turns 10 degrees, holds still for 0.3 seconds and turns 1.5 degrees
+      When my head turns 10 degrees, holds still for 0.3 seconds and turns 3 degrees
+      And it holds still for 0.8 seconds
+      Then the left mouse button is clicked once
+
+    Scenario: Wander that breaks a stop does not spend the arrival
+      When my head turns 10 degrees and twice holds still for 0.6 seconds and shifts 3 degrees
       And it holds still for 0.8 seconds
       Then the left mouse button is clicked once
 
