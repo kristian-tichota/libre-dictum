@@ -103,6 +103,37 @@ class TestSwitching:
         assert modes.active == "root mode"
 
 
+class TestTranscriptionTimeout:
+    TIMED = {
+        **CONFIG,
+        "modes": {
+            **CONFIG["modes"],
+            "dictate mode": {
+                **CONFIG["modes"]["dictate mode"],
+                "transcribe_timeout": 10,
+                "timeout_command": "f1",
+            },
+        },
+    }
+
+    def test_a_timeout_runs_the_timeout_command(self, running_modes, backend):
+        modes = running_modes(self.TIMED)
+        modes.switch("dictate mode")
+        backend.clear()
+        modes.streams["dictate mode"].on_timeout()
+
+        assert "f1" in backend.sequence
+
+    def test_a_timeout_after_the_mode_was_left_runs_nothing(self, running_modes, backend):
+        modes = running_modes(self.TIMED)
+        modes.switch("dictate mode")
+        modes.switch("third mode")
+        backend.clear()
+        modes.streams["dictate mode"].on_timeout()
+
+        assert backend.sequence == ""
+
+
 class TestShutdown:
     def test_stopping_stops_every_stream(self, running_modes):
         modes = running_modes(CONFIG)
@@ -154,7 +185,7 @@ class TestFailureIsolation:
     def build(self, executor, settings_of, broken: str):
         streams: dict[str, FakeStream] = {}
 
-        def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+        def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
             if mode.name == broken:
                 raise RuntimeError("model file vanished")
             streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)

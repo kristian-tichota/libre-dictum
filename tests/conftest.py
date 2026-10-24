@@ -65,12 +65,14 @@ class FakeStream:
         on_text: Callable[[str], None],
         on_partial: Callable[[str | None], None] | None = None,
         on_microphone: Callable[[Microphone | None], None] | None = None,
+        on_timeout: Callable[[], None] | None = None,
     ):
         self.mode = mode
         self.settings = settings
         self.on_text = on_text
         self.on_partial = on_partial
         self.on_microphone = on_microphone
+        self.on_timeout = on_timeout
         self.enabled = False
         self.started = False
         self.stopped = False
@@ -167,8 +169,10 @@ def running_modes(executor, settings_of):
     def build(data: dict[str, Any], indicator: FakeIndicator | None = None) -> ModeManager:
         streams: dict[str, FakeStream] = {}
 
-        def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
-            streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)
+        def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
+            streams[mode.name] = FakeStream(
+                mode, settings, on_text, on_partial, on_timeout=on_timeout
+            )
             return streams[mode.name]
 
         manager = ModeManager(

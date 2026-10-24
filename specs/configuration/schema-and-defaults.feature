@@ -140,6 +140,7 @@ Feature: Configuration schema and defaults
         | energy_threshold   | 0.01  |
         | pre_roll_seconds   | 0.25  |
         | lang               | en    |
+        | transcribe_timeout | null  |
 
   Rule: A subsystem block applies only to modes of the matching type
 

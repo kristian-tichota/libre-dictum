@@ -41,7 +41,9 @@ def session(executor, tmp_path):
             )
             self.manager.start()
 
-        def _factory(self, mode, settings, on_text, on_partial=None, on_microphone=None):
+        def _factory(
+            self, mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None
+        ):
             self.built.append(mode.name)
             self.streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)
             return self.streams[mode.name]
@@ -186,7 +188,7 @@ class TestRecovery:
     def test_a_mode_that_failed_to_start_is_retried(self, executor, tmp_path):
         broken = {"root mode"}
 
-        def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+        def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
             if mode.name in broken:
                 raise RuntimeError("model file vanished")
             return FakeStream(mode, settings, on_text, on_partial)

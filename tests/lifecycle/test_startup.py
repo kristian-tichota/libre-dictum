@@ -112,7 +112,7 @@ def _absolute_app(backend, tmp_path, monkeypatch, config=ABSOLUTE_CONFIG):
 def app(backend, tmp_path, monkeypatch):
     streams: dict[str, FakeStream] = {}
 
-    def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+    def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
         streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)
         return streams[mode.name]
 
@@ -130,7 +130,7 @@ class TestAShutdownThatArrivesDuringStartup:
     def application(self, backend, tmp_path, *, on_build=None):
         streams: dict[str, FakeStream] = {}
 
-        def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+        def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
             streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)
             if on_build is not None:
                 on_build(mode.name)

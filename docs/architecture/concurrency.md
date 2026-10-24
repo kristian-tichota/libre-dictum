@@ -1,8 +1,11 @@
 # Threads and locks
 
-There are nine thread kinds, of which four can type. A command **executes on the recognizer
+There are ten thread kinds, of which four can type. A command **executes on the recognizer
 thread that heard it**, with no pool and no queue between recognition and typing, so anything slow
 in a response stalls that mode.
+A dictation mode with `transcribe_timeout` hands each utterance to a transcriber thread of its own,
+one at a time, and its worker waits at most that long. An abandoned call runs to completion, and
+its result is discarded.
 Every mode captures all the time; `enable()`/`disable()` only gate whether a block is processed,
 which is what makes a switch instant.
 

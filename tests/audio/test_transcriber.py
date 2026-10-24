@@ -1,12 +1,14 @@
 import contextlib
 import logging
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 from libre_dictum.audio import transcriber as transcriber_module
 from libre_dictum.audio.transcriber import (
+    BoundedTranscriber,
     TransformersTranscriber,
     WhisperTranscriber,
     create_transcriber,
@@ -230,3 +232,64 @@ class TestWeightLoading:
         monkeypatch.setattr(transcriber_module, "priority_stream", lambda device: None)
         TransformersTranscriber("some/model", device="cpu")
         assert loaded[0]["disable_mmap"] is True
+
+
+class Stalled:
+    """A transcriber that blocks until released, counting the calls it began."""
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.began: list[str] = []
+
+    def transcribe(self, audio, language="en"):
+        self.began.append(audio)
+        if not self.release.wait(2):
+            raise TimeoutError("never released")
+        return f"heard {audio}"
+
+
+class TestTimeout:
+    """A congested GPU must not hold dictation for longer than transcribe_timeout."""
+
+    def test_a_prompt_call_returns_its_text(self):
+        stalled = Stalled()
+        stalled.release.set()
+        assert BoundedTranscriber(stalled, 1).transcribe("a") == "heard a"
+
+    def test_a_stalled_call_is_abandoned_after_the_timeout(self):
+        stalled = Stalled()
+        try:
+            assert BoundedTranscriber(stalled, 0.05).transcribe("a") is None
+        finally:
+            stalled.release.set()
+
+    def test_a_call_queued_behind_a_stalled_one_never_reaches_the_model(self):
+        stalled = Stalled()
+        bounded = BoundedTranscriber(stalled, 0.05)
+        try:
+            bounded.transcribe("a")
+            bounded.transcribe("b")
+        finally:
+            stalled.release.set()
+        bounded.timeout = 2
+        bounded.transcribe("c")
+        assert stalled.began == ["a", "c"]
+
+    def test_a_failure_reaches_the_caller(self):
+        class Broken:
+            def transcribe(self, audio, language="en"):
+                raise RuntimeError("model died")
+
+        with pytest.raises(RuntimeError, match="model died"):
+            BoundedTranscriber(Broken(), 1).transcribe("a")
+
+    def test_no_timeout_transcribes_on_the_calling_thread(self):
+        threads = []
+
+        class Recording:
+            def transcribe(self, audio, language="en"):
+                threads.append(threading.current_thread())
+                return "text"
+
+        assert BoundedTranscriber(Recording(), None).transcribe("a") == "text"
+        assert threads == [threading.current_thread()]

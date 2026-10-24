@@ -247,6 +247,8 @@ phrases is reported with the count. Commands fire from partial results.
 | `max_chunk_seconds` | `30.0` | Longest chunk in one go. |
 | `energy_threshold` | `0.01` | RMS above which a block is speech. |
 | `pre_roll_seconds` | `0.25` | Audio retained from before the threshold was crossed, so the first syllable survives. |
+| `transcribe_timeout` | `null` | Seconds one utterance may spend transcribing. A transcription that takes longer is abandoned unread, and the mode hears again. `null` waits for as long as it takes. |
+| `timeout_command` | none | A response run when `transcribe_timeout` abandons an utterance, if the voice layer is still on the mode, for example `mode(command mode)`. It requires `transcribe_timeout`. |
 
 **Templates.** A template is a mode with no `type`, named `"::something"` by convention. Objects
 merge recursively, lists extend, and the importing mode wins for any scalar it defines itself.

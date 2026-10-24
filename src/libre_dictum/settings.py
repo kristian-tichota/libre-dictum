@@ -146,6 +146,7 @@ class TransformerSettings:
     pre_roll_seconds: float = 0.25
     lang: str = "en"
     device: str = "auto"
+    transcribe_timeout: float | None = None
 
 
 POINTER_RATE = "rate"
@@ -353,13 +354,18 @@ class ModeSettings:
     type_delay: float = DEFAULT_TYPE_DELAY
     enter_command: str | None = None
     exit_command: str | None = None
+    timeout_command: str | None = None
     vosk: VoskSettings | None = None
     transformer: TransformerSettings | None = None
     pointer: PointerSettings = PointerSettings()
 
     def labelled_responses(self, *, commands: bool = True) -> tuple[tuple[str, str], ...]:
         """Every response the mode can execute, each labelled with where it came from."""
-        lifecycle = (("enter_command", self.enter_command), ("exit_command", self.exit_command))
+        lifecycle = (
+            ("enter_command", self.enter_command),
+            ("exit_command", self.exit_command),
+            ("timeout_command", self.timeout_command),
+        )
         return (
             *(
                 (self._attribute(f"Command {c.pattern.template!r}", c.origin), c.response)
@@ -966,6 +972,36 @@ def _check_dwell(settings: PointerSettings, mode_name: str) -> None:
         )
 
 
+def _transcribe_timeout(raw: dict[str, Any], mode_name: str) -> float | None:
+    """Seconds a transcription may take, or None to wait for as long as it takes."""
+    value = raw.get("transcribe_timeout")
+    if value is None:
+        return None
+    seconds = float(value)
+    if seconds <= 0:
+        raise ConfigError(
+            f"Mode {mode_name!r} has 'transcribe_timeout' of {seconds:g}; it must be positive, "
+            "or null to wait for as long as a transcription takes."
+        )
+    return seconds
+
+
+def _check_timeout_command(
+    raw: dict[str, Any],
+    mode_name: str,
+    kind: ModeKind,
+    transformer: TransformerSettings | None,
+) -> None:
+    """Reject a timeout_command on a runnable mode that never times out."""
+    if raw.get("timeout_command") is None or kind is ModeKind.IMPORT:
+        return
+    if transformer is None or transformer.transcribe_timeout is None:
+        raise ConfigError(
+            f"Mode {mode_name!r} sets 'timeout_command' but no 'transcribe_timeout', so the "
+            "command would never run. Only a transformer mode with a timeout runs it."
+        )
+
+
 def _build_mode(
     name: str, resolved: ResolvedMode, data: dict[str, Any], sources: Mapping[str, str]
 ) -> ModeSettings:
@@ -994,7 +1030,9 @@ def _build_mode(
             pre_roll_seconds=float(raw.get("pre_roll_seconds", 0.25)),
             lang=raw.get("lang", "en"),
             device=raw.get("transformer_device", "auto"),
+            transcribe_timeout=_transcribe_timeout(raw, name),
         )
+    _check_timeout_command(raw, name, kind, transformer)
 
     return ModeSettings(
         name=name,
@@ -1012,6 +1050,7 @@ def _build_mode(
         type_delay=float(raw.get("type_delay", DEFAULT_TYPE_DELAY)),
         enter_command=raw.get("enter_command"),
         exit_command=raw.get("exit_command"),
+        timeout_command=raw.get("timeout_command"),
         vosk=vosk,
         transformer=transformer,
         pointer=_pointer(raw, data, name),

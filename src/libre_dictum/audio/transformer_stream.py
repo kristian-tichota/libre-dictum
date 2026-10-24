@@ -9,7 +9,7 @@ import sounddevice as sd
 from ..meters import Microphone
 from ..settings import TransformerSettings
 from .base import AudioStream
-from .transcriber import Transcriber, create_transcriber
+from .transcriber import BoundedTranscriber, Transcriber, create_transcriber
 from .vad import MicrophoneGauge, VoiceActivityChunker
 
 logger = logging.getLogger(__name__)
@@ -28,6 +28,7 @@ class TransformerStream(AudioStream):
         chunk_callback: Callable[[str], None] | None = None,
         partial_callback: Callable[[str | None], None] | None = None,
         microphone_callback: Callable[[Microphone | None], None] | None = None,
+        timeout_callback: Callable[[], None] | None = None,
         transcriber: Transcriber | None = None,
     ) -> None:
         super().__init__(
@@ -39,8 +40,11 @@ class TransformerStream(AudioStream):
             microphone_callback=microphone_callback,
         )
         self.settings = settings
-        self._transcriber = transcriber or create_transcriber(
-            settings.model_name, device=settings.device
+        self.timeout_callback = timeout_callback
+        self._transcriber = BoundedTranscriber(
+            transcriber or create_transcriber(settings.model_name, device=settings.device),
+            settings.transcribe_timeout,
+            name=f"{name}-transcriber",
         )
         self._chunker = VoiceActivityChunker(
             sample_rate=sample_rate,
@@ -82,6 +86,23 @@ class TransformerStream(AudioStream):
     def _transcribe(self, audio: np.ndarray) -> None:
         if audio.size == 0:
             return
-        text = self._transcriber.transcribe(audio, language=self.settings.lang).strip()
+        text = self._transcriber.transcribe(audio, language=self.settings.lang)
+        if text is None:
+            logger.warning(
+                "Mode %r abandoned an utterance after %gs of transcribing",
+                self.name,
+                self.settings.transcribe_timeout,
+            )
+            self._time_out()
+            return
+        text = text.strip()
         logger.debug("Dictated: %r", text)
         self._emit(text)
+
+    def _time_out(self) -> None:
+        if self.timeout_callback is None:
+            return
+        try:
+            self.timeout_callback()
+        except Exception:  # noqa: BLE001 - a failed response must not deafen the recognizer
+            logger.exception("The timeout response of mode %r failed", self.name)

@@ -303,6 +303,22 @@ class TestResponses:
                 {"modes": {"root": {"type": "vosk", "path": "m", "enter_command": "bogus"}}}
             )
 
+    def test_a_timeout_command_is_validated(self, settings_of):
+        dictate = {"type": "transformer", "model_name": "m", "transcribe_timeout": 10}
+        with pytest.raises(ConfigError, match="timeout_command.*bogus"):
+            settings_of({"modes": {"dictate": {**dictate, "timeout_command": "bogus"}}})
+
+    def test_a_timeout_command_without_a_timeout_is_rejected(self, settings_of):
+        dictate = {"type": "transformer", "model_name": "m", "timeout_command": "f1"}
+        with pytest.raises(ConfigError, match="transcribe_timeout"):
+            settings_of({"modes": {"dictate": dictate}})
+
+    @pytest.mark.parametrize("seconds", [0, -1])
+    def test_a_transcribe_timeout_must_be_positive(self, settings_of, seconds):
+        dictate = {"type": "transformer", "model_name": "m", "transcribe_timeout": seconds}
+        with pytest.raises(ConfigError, match="transcribe_timeout"):
+            settings_of({"modes": {"dictate": dictate}})
+
     def test_a_mode_switch_to_an_unknown_mode_is_rejected(self, settings_of):
         with pytest.raises(ConfigError, match="nowhere"):
             settings_of(self.mode_with("mode(nowhere)"))

@@ -59,7 +59,7 @@ def config_dir(tmp_path) -> Path:
 def app(backend, config_dir, socket_path):
     streams: dict[str, FakeStream] = {}
 
-    def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+    def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
         streams[mode.name] = FakeStream(mode, settings, on_text, on_partial, on_microphone)
         return streams[mode.name]
 
@@ -405,7 +405,7 @@ class TestSayingSomethingToTheDisplay:
 
         streams: dict[str, FakeStream] = {}
 
-        def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+        def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
             streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)
             return streams[mode.name]
 
@@ -427,7 +427,7 @@ class TestSayingSomethingToTheDisplay:
 
         streams: dict[str, FakeStream] = {}
 
-        def factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+        def factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
             streams[mode.name] = FakeStream(mode, settings, on_text, on_partial)
             return streams[mode.name]
 
@@ -511,7 +511,7 @@ def test_a_display_that_connects_during_a_long_model_load_is_not_left_blank(
     """The socket opens before the models."""
     connected: list[Display] = []
 
-    def slow_factory(mode, settings, on_text, on_partial=None, on_microphone=None):
+    def slow_factory(mode, settings, on_text, on_partial=None, on_microphone=None, on_timeout=None):
         if not connected:
             connected.append(Display(socket_path))
         return FakeStream(mode, settings, on_text, on_partial)

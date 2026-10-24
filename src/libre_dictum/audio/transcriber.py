@@ -2,9 +2,14 @@ from __future__ import annotations
 
 import inspect
 import logging
+import threading
+import time
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import numpy as np
+
+from .. import scheduling
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +106,61 @@ class TransformersTranscriber:
             inputs = inputs.to(self._model.device, dtype=self._model.dtype)
             outputs = self._model.generate(**inputs, **generate_kwargs)
             return self._processor.batch_decode(outputs, skip_special_tokens=True)[0]
+
+
+@dataclass(eq=False)
+class _Call:
+    audio: np.ndarray
+    language: str
+    done: threading.Event = field(default_factory=threading.Event)
+    abandoned: bool = False
+    text: str = ""
+    error: BaseException | None = None
+
+
+class BoundedTranscriber:
+    """Runs one call at a time on a thread of its own, abandoning any past timeout seconds."""
+
+    def __init__(
+        self, transcriber: Transcriber, timeout: float | None, *, name: str = "transcriber"
+    ) -> None:
+        self._transcriber = transcriber
+        self.timeout = timeout
+        self.name = name
+        self._busy = threading.Lock()
+
+    def transcribe(self, audio: np.ndarray, language: str = "en") -> str | None:
+        """The text, or None when timeout seconds passed first."""
+        if self.timeout is None:
+            return self._transcriber.transcribe(audio, language=language)
+        call = _Call(audio, language)
+        threading.Thread(target=self._run, args=(call,), name=self.name, daemon=True).start()
+        if not call.done.wait(self.timeout):
+            call.abandoned = True
+            return None
+        if call.error is not None:
+            raise call.error
+        return call.text
+
+    def _run(self, call: _Call) -> None:
+        scheduling.realtime()
+        with self._busy:
+            if call.abandoned:
+                return
+            started = time.monotonic()
+            try:
+                call.text = self._transcriber.transcribe(call.audio, language=call.language)
+            except BaseException as exc:  # noqa: BLE001 - raised again on the waiting thread
+                call.error = exc
+            call.done.set()
+        if not call.abandoned:
+            return
+        if call.error is not None:
+            logger.error("An abandoned transcription failed", exc_info=call.error)
+        else:
+            logger.info(
+                "An abandoned transcription finished after %.1fs", time.monotonic() - started
+            )
 
 
 def create_transcriber(model_name: str, device: str = "auto") -> Transcriber:

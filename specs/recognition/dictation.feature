@@ -196,6 +196,32 @@ Feature: Dictation with a transformer model
       When a chunk is transcribed
       Then the transcription runs on the default stream
 
+  Rule: A transcription that outlasts transcribe_timeout is abandoned
+
+    Scenario: A stalled transcription gives the mode back
+      Given mode "dictate" has a transcribe_timeout of 10 and a timeout_command of "mode(root mode)"
+      And the GPU is too congested to finish a transcription
+      When a chunk has been transcribing for 10 seconds
+      Then the chunk is discarded unread
+      And the active mode is "root mode"
+
+    Scenario: A late result is not typed
+      Given a transcription of mode "dictate" was abandoned
+      When the model finishes it
+      Then no input is emitted
+
+    Scenario: The timeout response runs only while the mode is still active
+      Given mode "dictate" has a transcribe_timeout of 10 and a timeout_command of "f1"
+      And a chunk is transcribing
+      When a gesture switches every layer to "root mode"
+      And 10 seconds pass
+      Then no input is emitted
+
+    Scenario: A timeout_command without a timeout is rejected at load
+      Given mode "dictate" has a timeout_command and no transcribe_timeout
+      When the configuration is loaded
+      Then a ConfigError names "timeout_command"
+
   Rule: A model already on disk is loaded without contacting the Hub
 
     Startup runs before the user can say anything, so it must not wait on the network. Left to

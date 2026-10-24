@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from .errors import ConfigError
@@ -132,6 +133,7 @@ class ModeManager:
                 self._on_text,
                 self._on_partial,
                 on_microphone=self._on_microphone,
+                on_timeout=partial(self._timed_out, mode.name),
             )
             stream.start()
         except Exception as exc:  # noqa: BLE001 - one mode's problem, not the session's
@@ -346,6 +348,13 @@ class ModeManager:
         self._run(entering, entering.enter_command)
         self._streams[name].enable()
         logger.info("Active mode: %s", name)
+
+    def _timed_out(self, name: str) -> None:
+        """Run the timeout_command of name, if the voice layer is still on it."""
+        with self._lock:
+            if self._layer[Layer.VOICE] == name:
+                mode = self.settings.modes[name]
+                self._run(mode, mode.timeout_command)
 
     def _publish_layers(self) -> None:
         if self._indicator:

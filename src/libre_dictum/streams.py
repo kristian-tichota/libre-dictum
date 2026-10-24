@@ -35,6 +35,7 @@ class StreamFactory(Protocol):
         on_text: Callable[[str], None],
         on_partial: Callable[[str | None], None] | None = None,
         on_microphone: Callable[[Microphone | None], None] | None = None,
+        on_timeout: Callable[[], None] | None = None,
     ) -> RecognitionStream: ...
 
 
@@ -70,6 +71,7 @@ def build_stream(
     on_text: Callable[[str], None],
     on_partial: Callable[[str | None], None] | None = None,
     on_microphone: Callable[[Microphone | None], None] | None = None,
+    on_timeout: Callable[[], None] | None = None,
 ) -> RecognitionStream:
     """Construct the recognizer for mode."""
     if mode.kind is ModeKind.VOSK:
@@ -94,4 +96,5 @@ def build_stream(
         chunk_callback=on_text,
         partial_callback=on_partial,
         microphone_callback=on_microphone,
+        timeout_callback=on_timeout,
     )
