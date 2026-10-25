@@ -43,7 +43,7 @@ _KEYS_NOT_MERGED = ("icon", "imports")
 
 _TYPED_BLOCKS = ("vosk", "transformer")
 
-DEFAULT_RELOAD_COMMAND = "reload config"
+DEFAULT_RELOAD_COMMAND = "reload configuration"
 
 DEFAULT_PANIC_COMMAND = "release everything"
 

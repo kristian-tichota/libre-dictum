@@ -38,7 +38,7 @@ rather than chosen has an ordered procedure in [Calibration order](calibration.m
 | `modes` | object | `{}` | Mode name → mode. At least one must be runnable. |
 | `include` | list of paths/globs | `[]` | Other files of this configuration. `config.json` only. See [Several files](#several-files). |
 | `starting_mode` | string | first runnable, in file order | Unknown name or a template is an error. |
-| `reload_command` | string | `"reload config"` | Re-reads and applies this file. |
+| `reload_command` | string | `"reload configuration"` | Re-reads and applies this file. |
 | `panic_command` | string or `null` | `"release everything"` | Releases every held key and the saved value, from any mode. Setting it to `null` removes the only hands-free recovery from a stuck modifier. |
 | `previous_mode_keyword` | string or `null` | `"previous mode"` | Returns to the previously active mode. |
 | `sleep_confirm_seconds` | number | `5` | How long a `sleep()` or `wake()` waits to be repeated. This is the entire misfire guard; see [Sleep](#sleep). |
@@ -234,7 +234,9 @@ Its grammar is **closed**, and is built from the mode's own patterns plus every 
 reserved phrase, which is what makes a small model accurate enough to drive a keyboard. There are
 two consequences. `{rest}` is rejected at load, and `{numeric}` expands to one phrase per digit
 word, so it matches **single digits** and multiplies the vocabulary by ten; more than 500 generated
-phrases is reported with the count. Commands fire from partial results.
+phrases is reported with the count. Commands fire from partial results. A phrase with a word that
+the model does not know can never be recognized; the log names each such word, with its mode and
+phrases, when the mode loads.
 
 **Dictation** (`"type": "transformer"`):
 

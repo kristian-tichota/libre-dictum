@@ -276,7 +276,7 @@ Feature: Foot pedals as commands
 
     Scenario: The reload phrase starts them again
       Given the pedals gave up
-      When I say "reload config"
+      When I say "reload configuration"
       Then the pedals are live again
 
     Scenario: A board that will not open names both of its causes

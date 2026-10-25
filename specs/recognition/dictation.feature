@@ -104,7 +104,7 @@ Feature: Dictation with a transformer model
       Then no input is emitted
 
     Scenario: A reserved phrase in transcribed text is acted on, not typed
-      When the model transcribes "reload config"
+      When the model transcribes "reload configuration"
       Then the reload is reported as applied
       And no text is typed
 

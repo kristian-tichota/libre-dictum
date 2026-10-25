@@ -158,7 +158,7 @@ Feature: Saved variables as spoken arguments
 
     Scenario: A reload clears saved values
       When I say "number 5"
-      And I say "reload config"
+      And I say "reload configuration"
       And I say "page down"
       Then the key "pagedown" is pressed 1 time
 

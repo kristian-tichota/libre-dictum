@@ -10,7 +10,7 @@ from vosk import KaldiRecognizer, Model
 from ..pattern import PartialMatcher
 from ..settings import Command
 from .base import AudioStream
-from .grammar import build_grammar, build_vocabulary
+from .grammar import build_grammar, build_vocabulary, unknown_words
 from .partials import PartialTracker
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,20 @@ class VoskStream(AudioStream):
         self.vocabulary = build_vocabulary(commands, extra_phrases)
         self._tracker = PartialTracker(PartialMatcher(self.vocabulary))
         self._model = Model(model_path)
+        missing = unknown_words(
+            self.vocabulary, lambda word: self._model.vosk_model_find_word(word) >= 0
+        )
+        for word, phrases in missing.items():
+            shown = ", ".join(repr(phrase) for phrase in phrases[:3])
+            more = f" and {len(phrases) - 3} more" if len(phrases) > 3 else ""
+            logger.warning(
+                "Mode %r: the model at %s lacks the word %r, so %s%s can never be recognized.",
+                name,
+                model_path,
+                word,
+                shown,
+                more,
+            )
         self._recognizer = KaldiRecognizer(
             self._model, self.sample_rate, build_grammar(self.vocabulary)
         )

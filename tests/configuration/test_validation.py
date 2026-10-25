@@ -155,14 +155,14 @@ class TestReservedPhrases:
             )
 
     def test_a_command_shadowed_by_the_reload_phrase_is_rejected(self, settings_of):
-        with pytest.raises(ConfigError, match="'reload config'.*reload_command"):
+        with pytest.raises(ConfigError, match="'reload configuration'.*reload_command"):
             settings_of(
                 {
                     "modes": {
                         "root": {
                             "type": "vosk",
                             "path": "m",
-                            "commands": {"reload config": "f5"},
+                            "commands": {"reload configuration": "f5"},
                         }
                     }
                 }

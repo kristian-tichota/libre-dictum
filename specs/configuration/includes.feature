@@ -173,7 +173,7 @@ Feature: A configuration spread over several files
         """
         { "include": ["modes/*.json"] }
         """
-      And I say "reload config"
+      And I say "reload configuration"
       Then the previously loaded configuration stays active
       And an error is logged mentioning "matches no file"
 
@@ -208,5 +208,5 @@ Feature: A configuration spread over several files
       # which file a command was written in is not part of that.
       Given the app is running with mode "root mode" whose commands come from config.json
       When the same commands are moved into an included file
-      And I say "reload config"
+      And I say "reload configuration"
       Then mode "root mode" keeps its recognizer

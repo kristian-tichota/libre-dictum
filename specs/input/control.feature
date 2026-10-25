@@ -117,7 +117,7 @@ Feature: Commands from other programs
     @accessibility-critical
     Scenario: A reload lifts the lock
       # A program that dies while locked would otherwise leave the lock for ever.
-      When I say "reload config"
+      When I say "reload configuration"
       And I say "mouse mode"
       Then the pedal layer is in "mouse mode"
 

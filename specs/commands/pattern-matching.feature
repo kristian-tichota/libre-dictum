@@ -143,5 +143,5 @@ Feature: Matching an utterance against a command pattern
     Scenario: Reloading recompiles patterns
       Given mode "root mode" has 3 commands
       When config.json is edited to add a command to mode "root mode"
-      And I say "reload config"
+      And I say "reload configuration"
       Then 4 patterns are compiled

@@ -1,5 +1,5 @@
 {
-	"reload_command": "reload config",
+	"reload_command": "reload configuration",
 	"starting_mode": "root mode",
 	"enable_systray": true,
 	"enable_pedals": true,

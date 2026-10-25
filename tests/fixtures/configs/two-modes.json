@@ -1,5 +1,5 @@
 {
-  "reload_command": "reload config",
+  "reload_command": "reload configuration",
   "starting_mode": "root mode",
   "previous_mode_keyword": "go back",
   "modes": {

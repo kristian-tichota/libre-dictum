@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from ..settings import Command
 
@@ -15,6 +15,21 @@ def build_vocabulary(commands: Iterable[Command], extra_phrases: Iterable[str] =
         phrases.extend(command.pattern.grammar_variants())
     phrases.extend(extra_phrases)
     return phrases
+
+
+def unknown_words(vocabulary: Iterable[str], known: Callable[[str], bool]) -> dict[str, list[str]]:
+    """Each word that known() rejects, mapped to the phrases that contain it."""
+    verdicts: dict[str, bool] = {}
+    missing: dict[str, list[str]] = {}
+    for phrase in dict.fromkeys(vocabulary):
+        for word in dict.fromkeys(phrase.split()):
+            if word == UNKNOWN_TOKEN or word.startswith("{"):
+                continue
+            if word not in verdicts:
+                verdicts[word] = known(word)
+            if not verdicts[word]:
+                missing.setdefault(word, []).append(phrase)
+    return missing
 
 
 def build_grammar(vocabulary: Iterable[str]) -> str:

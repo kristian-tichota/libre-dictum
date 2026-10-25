@@ -1,6 +1,6 @@
 import json
 
-from libre_dictum.audio.grammar import UNKNOWN_TOKEN, build_grammar, build_vocabulary
+from libre_dictum.audio.grammar import UNKNOWN_TOKEN, build_grammar, build_vocabulary, unknown_words
 from libre_dictum.pattern import CommandPattern
 from libre_dictum.settings import Command
 from libre_dictum.streams import always_recognized
@@ -31,6 +31,29 @@ class TestVocabulary:
         assert vocabulary == ["open terminal", "dictate mode", "go back"]
 
 
+class TestUnknownWords:
+    """Words the model lacks, which VOSK drops from the grammar without failing."""
+
+    def test_a_missing_word_names_every_phrase_it_breaks(self):
+        vocabulary = ["reload config", "open config", "open terminal"]
+
+        assert unknown_words(vocabulary, lambda word: word != "config") == {
+            "config": ["reload config", "open config"]
+        }
+
+    def test_placeholders_and_the_unknown_token_are_not_words(self):
+        vocabulary = ["press {any}", UNKNOWN_TOKEN]
+
+        assert unknown_words(vocabulary, lambda word: word == "press") == {}
+
+    def test_each_word_is_looked_up_once(self):
+        asked = []
+
+        unknown_words(["open terminal", "open file"], lambda word: asked.append(word) or True)
+
+        assert asked == ["open", "terminal", "file"]
+
+
 class TestAlwaysRecognized:
     """What every mode's grammar carries besides its own commands."""
 
@@ -48,7 +71,7 @@ class TestAlwaysRecognized:
             "root mode",
             "dictate",
             "release everything",
-            "reload config",
+            "reload configuration",
             "previous mode",
             "chip toggle",
             "overlay open",
@@ -70,7 +93,7 @@ class TestAlwaysRecognized:
 
         assert always_recognized(settings) == [
             "root",
-            "reload config",
+            "reload configuration",
             "chip toggle",
             "overlay open",
             "overlay close",
@@ -86,7 +109,7 @@ class TestAlwaysRecognized:
 
         vocabulary = build_vocabulary(mode.commands, always_recognized(settings))
 
-        assert "reload config" in vocabulary
+        assert "reload configuration" in vocabulary
         assert "release everything" in vocabulary
 
 

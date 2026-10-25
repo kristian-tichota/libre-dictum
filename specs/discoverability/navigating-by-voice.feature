@@ -451,7 +451,7 @@ Feature: Opening the display by voice
         """
       And the app is running
       And I say "chip toggle"
-      When I say "reload config"
+      When I say "reload configuration"
       Then the chip is hidden
 
     Scenario: Changing the setting and reloading takes effect
@@ -479,5 +479,5 @@ Feature: Opening the display by voice
           }
         }
         """
-      And I say "reload config"
+      And I say "reload configuration"
       Then the chip is hidden

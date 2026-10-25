@@ -158,7 +158,7 @@ Feature: Degrading instead of terminating
     Scenario: The reload phrase restarts head tracking that gave up
       Given head tracking gave up on the camera
       And the camera is available again
-      When I say "reload config"
+      When I say "reload configuration"
       Then head tracking is running again
       And the tray icon shows the active mode's colour
 

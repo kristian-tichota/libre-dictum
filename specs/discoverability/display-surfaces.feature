@@ -954,14 +954,14 @@ Feature: Showing what the session is doing, in a process of its own
       # The same hands-free way back that a camera unplugged and plugged in again gets.
       Given the app is running
       And the display socket has been closed
-      When I say "reload config"
+      When I say "reload configuration"
       Then the app is publishing again
 
     Scenario: A reload republishes the configuration before the state that names it
       # Otherwise a sheet would draw one configuration's groups under another's revision.
       Given the app is running
       And a display connects
-      When I say "reload config"
+      When I say "reload configuration"
       Then the display is sent a new configuration
       And the state that follows names that configuration
 

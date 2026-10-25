@@ -65,7 +65,7 @@ class TestDefaults:
     def test_global_defaults(self, settings_of):
         settings = settings_of(MINIMAL)
 
-        assert settings.reload_command == "reload config"
+        assert settings.reload_command == "reload configuration"
         assert settings.panic_command == "release everything"
         assert settings.previous_mode_keyword == "previous mode"
         assert settings.enable_systray is False
@@ -77,7 +77,7 @@ class TestDefaults:
         assert settings.panic_command is None
         assert settings.previous_mode_keyword is None
         assert set(settings.reserved_phrases) == {
-            "reload config",
+            "reload configuration",
             "chip toggle",
             "overlay open",
             "overlay close",
@@ -121,8 +121,8 @@ class TestDefaults:
         assert pointer.max_speed_px_per_sec == pytest.approx(800.0)
 
     def test_the_reload_command_is_normalized(self, settings_of):
-        settings = settings_of({**MINIMAL, "reload_command": "Reload Config!"})
-        assert settings.reload_command == "reload config"
+        settings = settings_of({**MINIMAL, "reload_command": "Reload Configuration!"})
+        assert settings.reload_command == "reload configuration"
 
     def test_the_first_mode_starts_when_none_is_named(self, settings_of):
         settings = settings_of(

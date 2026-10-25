@@ -461,7 +461,7 @@ class TestWhoeverSleptItWakesIt:
             foot_tap(app, "left")
         monkeypatch.setattr(app.modes, "_load_settings", lambda: app.settings)
 
-        app.dispatcher.handle("reload config")
+        app.dispatcher.handle("reload configuration")
 
         assert not app.asleep()
 
@@ -507,7 +507,7 @@ class TestNothingIsStranded:
         confirm(app, "go to sleep")
         monkeypatch.setattr(app.modes, "_load_settings", lambda: app.settings)
 
-        app.dispatcher.handle("reload config")
+        app.dispatcher.handle("reload configuration")
 
         assert not app.asleep()
 

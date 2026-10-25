@@ -72,7 +72,7 @@ class TestConfigurationReference:
         assert not invented, f"documented but never read: {sorted(invented)}"
 
     @pytest.mark.parametrize(
-        "phrase", ["release everything", "previous mode", "reload config", "whisper-turbo"]
+        "phrase", ["release everything", "previous mode", "reload configuration", "whisper-turbo"]
     )
     def test_the_defaults_it_quotes_are_the_real_ones(self, phrase):
         assert phrase in REFERENCE.read_text()

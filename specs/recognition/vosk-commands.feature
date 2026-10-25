@@ -12,7 +12,7 @@ Feature: Command recognition with VOSK
     Given the configuration:
       """
       {
-        "reload_command": "reload config",
+        "reload_command": "reload configuration",
         "panic_command": "release",
         "previous_mode_keyword": "previous mode",
         "modes": {
@@ -35,15 +35,15 @@ Feature: Command recognition with VOSK
 
     Scenario: The vocabulary is built from commands, mode names and reserved phrases
       Then the recognizer vocabulary for mode "root mode" includes:
-        | phrase         | why                |
-        | open terminal  | command            |
-        | press {any}    | command            |
-        | root mode      | mode name          |
-        | dictate        | mode name          |
-        | reload config  | reserved           |
-        | release        | reserved, panic    |
-        | previous mode  | reserved           |
-        | [unk]          | out-of-vocabulary  |
+        | phrase               | why               |
+        | open terminal        | command           |
+        | press {any}          | command           |
+        | root mode            | mode name         |
+        | dictate              | mode name         |
+        | reload configuration | reserved          |
+        | release              | reserved, panic   |
+        | previous mode        | reserved          |
+        | [unk]                | out-of-vocabulary |
 
     Scenario: Another mode's commands are not in this mode's vocabulary
       Given mode "dictate" has the command "special phrase" mapped to "f9"
@@ -81,6 +81,17 @@ Feature: Command recognition with VOSK
       When the configuration is loaded
       Then a warning is logged naming the command
       And the warning states the number of generated grammar phrases
+
+  Rule: A word the model lacks is reported when the mode loads
+
+    VOSK drops a grammar word that its model does not know, logs that in its own output and goes
+    on, so the phrase that holds the word can never be heard.
+
+    Scenario: A phrase with a missing word is named with the word
+      Given mode "root mode" has the command "open config" mapped to "f9"
+      And the model of mode "root mode" has no word "config"
+      When mode "root mode" loads its recognizer
+      Then a warning names mode "root mode", the word "config" and the phrase "open config"
 
   Rule: {rest} cannot appear in a VOSK mode
 

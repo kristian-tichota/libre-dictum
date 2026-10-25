@@ -294,11 +294,11 @@ Feature: Configuration validation
       Given the configuration:
         """
         {
-          "reload_command": "reload config",
+          "reload_command": "reload configuration",
           "modes": {
             "root mode": {
               "type": "vosk", "path": "models/small-en",
-              "commands": { "reload config": "f5" }
+              "commands": { "reload configuration": "f5" }
             }
           }
         }

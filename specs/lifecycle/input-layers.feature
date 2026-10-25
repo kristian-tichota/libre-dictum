@@ -244,7 +244,7 @@ Feature: Three independent input layers
 
     Scenario: A layer whose mode survived stays put
       Given the pedal layer is in "scrolling"
-      When I say "reload config"
+      When I say "reload configuration"
       Then the pedal layer is in "scrolling"
 
   Rule: Where every layer is, is visible

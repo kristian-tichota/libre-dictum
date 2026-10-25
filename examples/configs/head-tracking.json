@@ -1,6 +1,6 @@
 {
 	"starting_mode": "command mode",
-	"reload_command": "reload config",
+	"reload_command": "reload configuration",
 	"enable_systray": true,
 
 	"enable_head_tracking": true,

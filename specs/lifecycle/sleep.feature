@@ -259,19 +259,19 @@ Feature: Putting a mechanism beyond reach
       # The guaranteed way back: a configuration whose wake binding was edited away would
       # otherwise be a session nothing could reach
       Given every mechanism is asleep
-      When I say "reload config"
+      When I say "reload configuration"
       Then nothing is asleep
 
     Scenario: And it answers to nobody
       # A sleep only the pedals can undo is a session an unplugged board would close for good
       Given the pedals put every mechanism to sleep
-      When I say "reload config"
+      When I say "reload configuration"
       Then nothing is asleep
 
     Scenario: A rejected reload leaves it asleep
       Given every mechanism is asleep
       When config.json is edited to something invalid
-      And I say "reload config"
+      And I say "reload configuration"
       Then every mechanism is asleep
 
   Rule: Nothing is left stranded

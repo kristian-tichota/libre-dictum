@@ -1,7 +1,7 @@
 Feature: Dispatch order for recognized speech
 
   Every recognized utterance runs down one ladder of checks, and the first match wins. The order
-  is load-bearing: it decides whether "reload config" reloads or gets typed, and whether a mode
+  is load-bearing: it decides whether "reload configuration" reloads or gets typed, and whether a mode
   name switches modes or reaches the command table.
 
   The ladder, in order:
@@ -19,7 +19,7 @@ Feature: Dispatch order for recognized speech
     Given the configuration:
       """
       {
-        "reload_command": "reload config",
+        "reload_command": "reload configuration",
         "panic_command": "release",
         "previous_mode_keyword": "previous mode",
         "starting_mode": "root mode",
@@ -75,7 +75,7 @@ Feature: Dispatch order for recognized speech
 
     Scenario: The reload phrase is not treated as dictation
       Given the active mode is "dictate"
-      When I say "reload config"
+      When I say "reload configuration"
       Then the reload is reported as applied
       And no text is typed
 

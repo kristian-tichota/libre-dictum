@@ -28,7 +28,7 @@ Feature: Configuration schema and defaults
     Scenario: The configuration defines no modes
       Given the configuration:
         """
-        { "reload_command": "reload config", "modes": {} }
+        { "reload_command": "reload configuration", "modes": {} }
         """
       When the app starts
       Then a warning is logged mentioning "no modes"
@@ -50,13 +50,13 @@ Feature: Configuration schema and defaults
         """
       When the configuration is loaded
       Then the effective global settings are:
-        | setting                | value          |
-        | reload_command         | reload config  |
-        | panic_command          | release everything |
-        | enable_systray         | false          |
-        | enable_head_tracking   | false          |
-        | previous_mode_keyword  | previous mode  |
-        | starting_mode          | (first mode)   |
+        | setting               | value                |
+        | reload_command        | reload configuration |
+        | panic_command         | release everything   |
+        | enable_systray        | false                |
+        | enable_head_tracking  | false                |
+        | previous_mode_keyword | previous mode        |
+        | starting_mode         | (first mode)         |
 
     @design-decision
     Scenario: starting_mode defaults to the first runnable mode in file order

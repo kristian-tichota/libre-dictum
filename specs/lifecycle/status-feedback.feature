@@ -36,7 +36,7 @@ Feature: Knowing what the app is doing
 
     Scenario: The tray reflects the mode after a reload
       When config.json is edited to set the icon of mode "root mode" to [0, 0, 255]
-      And I say "reload config"
+      And I say "reload configuration"
       Then the tray icon shows the colour [0, 0, 255]
 
   @accessibility-critical

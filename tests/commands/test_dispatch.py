@@ -5,7 +5,7 @@ import pytest
 from libre_dictum.dispatch import CommandDispatcher
 
 CONFIG = {
-    "reload_command": "reload config",
+    "reload_command": "reload configuration",
     "previous_mode_keyword": "go back",
     "starting_mode": "root mode",
     "modes": {
@@ -77,7 +77,7 @@ class TestDispatchOrder:
         assert backend.events == []
 
     def test_the_reload_command_reloads(self, dispatcher, caplog):
-        dispatcher.handle("reload config")
+        dispatcher.handle("reload configuration")
         assert "Reload is not available" in caplog.text
 
 

@@ -1,6 +1,6 @@
 {
     "enable_systray": true,
-    "reload_command": "reload config",
+    "reload_command": "reload configuration",
     "starting_mode": "command mode",
     "modes": {
         "::model_configs": {
