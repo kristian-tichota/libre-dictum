@@ -15,6 +15,8 @@ GestureDefinition = Mapping[str, Any]
 
 HOLD_KEY = "hold"
 
+GATE_GRACE_SECONDS = 0.1
+
 
 @dataclass(frozen=True, slots=True)
 class HoldFloor:
@@ -198,7 +200,7 @@ class GestureRecognizer:
         return max(self.holds[name], self.floor)
 
     def gate(self, scores: Scores, now: float, names: Container[str]) -> Gate | None:
-        """The gesture among names furthest into its hold, or None while none is holding."""
+        """The gesture among names furthest into its hold past the grace, or None."""
         waiting = [
             Gate(
                 name=name,
@@ -207,7 +209,7 @@ class GestureRecognizer:
                 readings=tuple(condition.reading(scores) for condition in self.conditions[name]),
             )
             for name, since in self._holding_since.items()
-            if name in names
+            if name in names and now - since >= GATE_GRACE_SECONDS
         ]
         return max(waiting, key=lambda gate: gate.progress, default=None)
 

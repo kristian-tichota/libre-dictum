@@ -5,7 +5,7 @@ import textwrap
 import pytest
 
 from libre_dictum.settings import DEFAULT_GESTURE_DEFINITIONS
-from libre_dictum.tracking.gestures import GestureRecognizer
+from libre_dictum.tracking.gestures import GATE_GRACE_SECONDS, GestureRecognizer
 
 WINK = {
     "left_wink": {
@@ -231,6 +231,14 @@ class TestTheGate:
         recognizer.update(both, 0.3, 0.8)
 
         assert recognizer.gate(both, 0.4, {"pinch", "fist"}).name == "pinch"
+
+    def test_a_shape_inside_the_grace_is_no_gate(self):
+        recognizer = GestureRecognizer(self.TWO)
+        recognizer.update(self.PINCHING, 0.0, 0.8)
+        recognizer.update(self.PINCHING, 0.05, 0.8)
+
+        assert recognizer.gate(self.PINCHING, 0.05, {"pinch"}) is None
+        assert recognizer.gate(self.PINCHING, GATE_GRACE_SECONDS, {"pinch"}).name == "pinch"
 
     def test_a_shape_outside_the_named_set_is_no_gate(self):
         recognizer = GestureRecognizer(self.TWO)

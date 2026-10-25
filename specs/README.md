@@ -187,4 +187,6 @@ stable, so a new decision MUST be appended and MUST NOT be inserted.
     gate names one shape, the one furthest into its hold, with the condition nearest to breaking
     it, because the lengthened hold is the only time in which a line can be read and the shape
     relaxed. A mode without the floor draws nothing, since a hold of a few hundred milliseconds
-    ends before the line could be read.
+    ends before the line could be read. A shape draws its gate only after a tenth of a second,
+    because a hand or a face passes through many shapes on the way to the one it means, and a
+    gate for each of them would flicker.

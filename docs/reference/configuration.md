@@ -554,13 +554,14 @@ to a key or a button, because the modes page shows only the gestures that switch
 
 A mode that sets it also draws the **gate** on the chip while a shape that it binds serves its
 hold: a bar that fills over the hold, the shape with its press response, and the condition nearest
-to breaking the hold with its value and threshold. The gate disappears when the shape fires or
-breaks, so the chip shows nothing while no bound shape is holding. `0` draws the gate and leaves
+to breaking the hold with its value and threshold. The gate appears only once the shape has held
+for 0.1 s, so a shape passed through on the way to another draws nothing. It disappears when the
+shape fires or breaks, so the chip shows nothing while no bound shape is holding. `0` draws the gate and leaves
 every `hold` as configured. The floor suits a layout in which a gesture picks an answer, because a
 misfire there costs more than a slower pick.
 
 ```json
-"page mode": { "ht_gesture_hold_seconds": 0.9, "gestures": { "left_pinch": "alt + 3" } }
+"page mode": { "ht_gesture_hold_seconds": 1.0, "gestures": { "left_pinch": "alt + 3" } }
 ```
 
 ## Hand scores

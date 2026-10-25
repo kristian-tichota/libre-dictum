@@ -305,7 +305,8 @@ Feature: Showing what the session is doing, in a process of its own
     bound shape serves a hold that `ht_gesture_hold_seconds` lengthened, the chip shows how far
     the hold has run and the condition nearest to breaking it, so the shape can be relaxed before
     it fires. A mode without the setting draws nothing, because a short hold ends before a line
-    can be read.
+    can be read. A shape draws its gate only after a tenth of a second, because a hand or a face
+    passes through many shapes on the way to the one it means.
 
     @accessibility-critical @design-decision
     Scenario: A shape serving its hold draws a filling bar and its weakest condition
@@ -323,6 +324,11 @@ Feature: Showing what the session is doing, in a process of its own
     Scenario: Firing or breaking clears the gate
       Given "left_pinch" is serving its hold
       When the shape fires or one of its conditions breaks
+      Then the chip shows no gate
+
+    Scenario: A shape held for less than a tenth of a second draws no gate
+      Given the gesture layer is in "page mode", which sets "ht_gesture_hold_seconds"
+      When "left_pinch" has held for 50 milliseconds
       Then the chip shows no gate
 
     Scenario: A shape the mode does not bind draws no gate
