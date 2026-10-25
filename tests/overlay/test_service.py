@@ -10,7 +10,7 @@ from libre_dictum.errors import ProtocolError
 from libre_dictum.health import Health
 from libre_dictum.input.dsl import HUD_TARGETS
 from libre_dictum.layers import ALL_LAYERS, Layer, LayerState, SleepView
-from libre_dictum.meters import GestureMeter, HandReading, Microphone, Reading
+from libre_dictum.meters import Gate, GestureMeter, HandReading, Microphone, Reading
 from libre_dictum.overlay import model, protocol
 from libre_dictum.overlay.service import HudService
 from libre_dictum.status import HeldInput
@@ -395,6 +395,14 @@ class TestAFullSleepTakingTheDisplay:
         service.set_sleep(SleepView(asleep=ALL_LAYERS))
 
         assert not service.state().chip
+
+    def test_and_the_gate(self, socket_path, settings_of):
+        service = self.running(socket_path, settings_of, sleep={"hide": True})
+        service.set_gate(Gate("fist", hold=0.9))
+
+        service.set_sleep(SleepView(asleep=ALL_LAYERS))
+
+        assert service.state().gate is None
 
     def test_and_the_sheet_with_it(self, socket_path, settings_of):
         service = self.running(socket_path, settings_of, sleep={"hide": True})
@@ -1091,6 +1099,16 @@ class TestTheCalibrationDot:
 
         ring = one.state_where(lambda state: state.dwell is not None).dwell
         assert (ring.x, ring.y, ring.progress, ring.clicked) == (0.3, 0.6, 0.25, False)
+
+    def test_a_gate_reaches_the_display_with_its_conditions(self, service, display):
+        one = display()
+        one.catalogue()
+        one.state()
+
+        service.set_gate(Gate("fist", elapsed=0.3, hold=0.9, readings=(Reading("handFist", 0.9),)))
+
+        gate = one.state_where(lambda state: state.gate is not None).gate
+        assert (gate.name, gate.hold, gate.weakest.feature) == ("fist", 0.9, "handFist")
 
     def test_clearing_it_takes_the_surface_away(self, service, display):
         one = display()

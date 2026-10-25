@@ -358,6 +358,7 @@ class ModeSettings:
     vosk: VoskSettings | None = None
     transformer: TransformerSettings | None = None
     pointer: PointerSettings = PointerSettings()
+    gesture_hold: float | None = None
 
     def labelled_responses(self, *, commands: bool = True) -> tuple[tuple[str, str], ...]:
         """Every response the mode can execute, each labelled with where it came from."""
@@ -821,6 +822,8 @@ _POINTER_KEYS = frozenset(
     }
 )
 
+_MODE_HT_KEYS = _POINTER_KEYS | {"gesture_hold_seconds"}
+
 _GLOBAL_HT_KEYS = frozenset(
     {
         "model_path",
@@ -972,6 +975,20 @@ def _check_dwell(settings: PointerSettings, mode_name: str) -> None:
         )
 
 
+def _gesture_hold(raw: dict[str, Any], data: dict[str, Any], mode_name: str) -> float | None:
+    """The least hold every gesture serves while the gesture layer is in this mode, or None."""
+    value = raw.get("ht_gesture_hold_seconds", data.get("ht_gesture_hold_seconds"))
+    if value is None:
+        return None
+    seconds = float(value)
+    if seconds < 0:
+        raise ConfigError(
+            f"Mode {mode_name!r} has 'ht_gesture_hold_seconds' of {seconds:g}; it cannot be "
+            "negative. 0 draws the gate and leaves every hold as configured."
+        )
+    return seconds
+
+
 def _transcribe_timeout(raw: dict[str, Any], mode_name: str) -> float | None:
     """Seconds a transcription may take, or None to wait for as long as it takes."""
     value = raw.get("transcribe_timeout")
@@ -1014,7 +1031,7 @@ def _build_mode(
             f"expected one of {', '.join(k.value for k in ModeKind)} or {TEMPLATE_TYPE!r}."
         ) from exc
 
-    _check_head_tracking_keys(raw, f"Mode {name!r}", _POINTER_KEYS)
+    _check_head_tracking_keys(raw, f"Mode {name!r}", _MODE_HT_KEYS)
 
     vosk = transformer = None
     if kind is ModeKind.VOSK:
@@ -1054,6 +1071,7 @@ def _build_mode(
         vosk=vosk,
         transformer=transformer,
         pointer=_pointer(raw, data, name),
+        gesture_hold=_gesture_hold(raw, data, name),
     )
 
 
@@ -1896,7 +1914,7 @@ def parse_settings(
     if not isinstance(raw_modes, dict):
         raise ConfigError("'modes' must be a JSON object mapping mode name to mode.")
 
-    _check_head_tracking_keys(data, "Configuration", _GLOBAL_HT_KEYS | _POINTER_KEYS)
+    _check_head_tracking_keys(data, "Configuration", _GLOBAL_HT_KEYS | _MODE_HT_KEYS)
 
     resolved = resolve_imports(raw_modes)
     for mode in resolved.values():

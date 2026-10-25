@@ -43,6 +43,19 @@ class Reading:
         return _unit(min(parts)) if parts else 1.0
 
     @property
+    def margin(self) -> float:
+        """How far inside its window the score sits, as a share of the room on that side."""
+        if self.score is None:
+            return 0.0
+        parts = []
+        if self.minimum is not None:
+            room = 1.0 - self.minimum
+            parts.append((self.score - self.minimum) / room if room > 0.0 else 0.0)
+        if self.maximum is not None:
+            parts.append((self.maximum - self.score) / self.maximum if self.maximum > 0.0 else 0.0)
+        return _unit(min(parts)) if parts else 1.0
+
+    @property
     def requirement(self) -> str:
         """ ">0.80", "<0.40", or both -- what it would take to hold."""
         parts = []
@@ -87,6 +100,26 @@ class GestureMeter:
         """The condition to fix first: the least satisfied one that does not hold."""
         unmet = [reading for reading in self.readings if not reading.holds]
         return min(unmet, key=lambda reading: reading.closeness) if unmet else None
+
+
+@dataclass(frozen=True, slots=True)
+class Gate:
+    """One gesture waiting out its hold: how long so far, and its conditions."""
+
+    name: str
+    elapsed: float = 0.0
+    hold: float = 0.0
+    readings: tuple[Reading, ...] = ()
+
+    @property
+    def progress(self) -> float:
+        """elapsed as a fraction of hold."""
+        return _unit(self.elapsed / self.hold) if self.hold > 0.0 else 1.0
+
+    @property
+    def weakest(self) -> Reading | None:
+        """The condition nearest to breaking the hold."""
+        return min(self.readings, key=lambda reading: reading.margin, default=None)
 
 
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")

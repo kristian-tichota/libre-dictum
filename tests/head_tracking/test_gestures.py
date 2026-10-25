@@ -168,6 +168,84 @@ class TestDwellTime:
         assert recognizer.update({"mouthPucker": 0.9}, 0.15)[0] == []
 
 
+class TestHoldFloor:
+    """A mode may lengthen every hold while the gesture layer is in it."""
+
+    PINCH = {"pinch": {"hold": 200, "handPinchIndex": {"min": 0.8}}}
+
+    def held(self, recognizer, seconds, floor):
+        """Hold a pinch at sixty frames a second; return what fired."""
+        fired = []
+        for frame in range(round(seconds * 60) + 1):
+            fired += recognizer.update({"handPinchIndex": 0.9}, frame / 60, floor)[0]
+        return fired
+
+    def test_the_floor_lengthens_a_shorter_hold(self):
+        assert self.held(GestureRecognizer(self.PINCH), 0.5, 0.9) == []
+        assert self.held(GestureRecognizer(self.PINCH), 0.9, 0.9) == ["pinch"]
+
+    def test_a_longer_hold_of_its_own_still_applies(self):
+        recognizer = GestureRecognizer({"pinch": {"hold": 1200, "handPinchIndex": {"min": 0.8}}})
+
+        assert self.held(recognizer, 0.9, 0.9) == []
+
+    def test_without_a_floor_the_configured_hold_applies(self):
+        assert self.held(GestureRecognizer(self.PINCH), 0.2, 0.0) == ["pinch"]
+
+    def test_the_meters_report_the_lengthened_hold(self):
+        recognizer = GestureRecognizer(self.PINCH)
+        recognizer.update({}, 0.0, 0.9)
+
+        assert recognizer.meters({})[0].hold == 0.9
+
+
+class TestTheGate:
+    """The gesture furthest into its hold, for a display to draw."""
+
+    TWO = {
+        "pinch": {"hold": 200, "handPinchIndex": {"min": 0.8}},
+        "fist": {"hold": 200, "handFist": {"min": 0.6}},
+    }
+    PINCHING = {"handPinchIndex": 0.9, "handFist": 0.1}
+
+    def test_nothing_holding_is_no_gate(self):
+        recognizer = GestureRecognizer(self.TWO)
+        recognizer.update({"handPinchIndex": 0.1, "handFist": 0.1}, 0.0)
+
+        assert recognizer.gate({}, 0.0, {"pinch", "fist"}) is None
+
+    def test_a_shape_serving_its_hold_is_the_gate(self):
+        recognizer = GestureRecognizer(self.TWO)
+        recognizer.update(self.PINCHING, 0.0, 0.8)
+        recognizer.update(self.PINCHING, 0.4, 0.8)
+
+        gate = recognizer.gate(self.PINCHING, 0.4, {"pinch", "fist"})
+
+        assert (gate.name, gate.hold, gate.progress) == ("pinch", 0.8, 0.5)
+        assert gate.weakest.feature == "handPinchIndex"
+
+    def test_the_shape_furthest_into_its_hold_wins(self):
+        recognizer = GestureRecognizer(self.TWO)
+        recognizer.update(self.PINCHING, 0.0, 0.8)
+        both = {"handPinchIndex": 0.9, "handFist": 0.9}
+        recognizer.update(both, 0.3, 0.8)
+
+        assert recognizer.gate(both, 0.4, {"pinch", "fist"}).name == "pinch"
+
+    def test_a_shape_outside_the_named_set_is_no_gate(self):
+        recognizer = GestureRecognizer(self.TWO)
+        recognizer.update(self.PINCHING, 0.0, 0.8)
+
+        assert recognizer.gate(self.PINCHING, 0.1, {"fist"}) is None
+
+    def test_a_fired_shape_is_no_longer_a_gate(self):
+        recognizer = GestureRecognizer(self.TWO)
+        recognizer.update(self.PINCHING, 0.0, 0.8)
+        recognizer.update(self.PINCHING, 0.8, 0.8)
+
+        assert recognizer.gate(self.PINCHING, 0.8, {"pinch"}) is None
+
+
 class TestShippedDefinitions:
     @pytest.mark.parametrize("name", sorted(DEFAULT_GESTURE_DEFINITIONS))
     def test_every_shipped_gesture_can_fire_and_re_arm(self, name):

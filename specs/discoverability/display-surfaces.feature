@@ -299,6 +299,52 @@ Feature: Showing what the session is doing, in a process of its own
       When "blink" goes active
       Then the chip's gesture line reads "gesture: blink"
 
+  Rule: the chip draws the gate of a shape about to fire, where the mode asks for it
+
+    A misfire in a layout that picks answers is noticed only after it has picked one. While a
+    bound shape serves a hold that `ht_gesture_hold_seconds` lengthened, the chip shows how far
+    the hold has run and the condition nearest to breaking it, so the shape can be relaxed before
+    it fires. A mode without the setting draws nothing, because a short hold ends before a line
+    can be read.
+
+    @accessibility-critical @design-decision
+    Scenario: A shape serving its hold draws a filling bar and its weakest condition
+      Given the gesture layer is in "page mode", which sets "ht_gesture_hold_seconds"
+      And "page mode" binds "left_pinch" to "alt + 3"
+      When "left_pinch" has held for half its hold
+      Then the chip's gate bar is half full
+      And the chip's gate line reads "gesture: left_pinch → alt + 3"
+      And the line beneath it reads "leftHandPinchIndex 0.91 >0.85"
+
+    Scenario: Only the shape furthest into its hold is drawn
+      Given "left_pinch" and "left_fist" are both serving their holds
+      Then the gate names the one nearer to firing alone
+
+    Scenario: Firing or breaking clears the gate
+      Given "left_pinch" is serving its hold
+      When the shape fires or one of its conditions breaks
+      Then the chip shows no gate
+
+    Scenario: A shape the mode does not bind draws no gate
+      Given the gesture layer is in "page mode", which binds nothing to "left_wink"
+      When "left_wink" serves its hold
+      Then the chip shows no gate
+
+    Scenario: A mode without a floor draws no gate
+      Given the gesture layer is in "::hand pedals", which sets no "ht_gesture_hold_seconds"
+      When "left_pinch" serves its hold
+      Then the chip shows no gate
+
+    Scenario: A sleeping gesture layer draws no gate
+      Given the gesture layer is asleep
+      When "left_pinch" serves its hold
+      Then the chip shows no gate
+
+    Scenario: The gate is thinned to twenty frames a second while one shape fills
+      Given the camera delivers sixty frames in a second
+      When "left_pinch" serves its hold throughout
+      Then at most twenty frames of the gate are published
+
   Rule: the sheet draws what the model found, with the phrases beside it
 
     Scenario: The index lists every group with its size and its phrase
@@ -582,7 +628,7 @@ Feature: Showing what the session is doing, in a process of its own
       Then the sheet is open at the pedals page
       And no group is open
 
-  Rule: The gestures page is the only place a gesture is visible
+  Rule: The gestures page lists every gesture
 
     A gesture reaches a display by two routes. The modes page draws the gestures that *switch
     modes*, because a route out of a mode cannot be recovered by looking at the screen. A gesture

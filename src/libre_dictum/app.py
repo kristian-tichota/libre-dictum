@@ -28,7 +28,7 @@ from .layers import (
     parse_layers,
     parse_names,
 )
-from .meters import GestureMeter, HandReading, Microphone
+from .meters import Gate, GestureMeter, HandReading, Microphone
 from .modes import ModeIndicator, ModeManager
 from .overlay import model
 from .overlay.protocol import DwellRing, default_socket_path
@@ -47,6 +47,7 @@ from .settings import (
 )
 from .status import HeldIndicator, HeldInput, SleepIndicator
 from .streams import StreamFactory, build_stream
+from .tracking.gestures import NO_FLOOR, HoldFloor
 
 if TYPE_CHECKING:
     from .pedals import PedalEvent, PedalWatcher
@@ -525,6 +526,19 @@ class Application:
         """Whether a display would draw the readings, asked from the camera thread."""
         return self.hud is not None and self.hud.wants_meters
 
+    def _gesture_hold(self) -> HoldFloor:
+        """The gesture layer's hold floor and the shapes it binds, asked from the camera thread."""
+        mode = self.modes.mode_for(Layer.GESTURE)
+        if mode is None or mode.gesture_hold is None:
+            return NO_FLOOR
+        gated = frozenset() if self.asleep(Layer.GESTURE) else frozenset(mode.gestures)
+        return HoldFloor(mode.gesture_hold, gated)
+
+    def _on_gate(self, gate: Gate | None) -> None:
+        """The gesture serving its hold, or None once none is."""
+        if self.hud is not None:
+            _tell(DISPLAY_SUBSYSTEM, partial(self.hud.set_gate, gate))
+
     def _on_gesture(self, gesture: str, pressed: bool) -> None:
         """A gesture went active, or relaxed."""
         mode = self.modes.mode_for(Layer.GESTURE)
@@ -775,6 +789,8 @@ class Application:
             held_callback=self._on_gestures_held,
             meter_callback=self._on_meters,
             wants_meters=self._wants_meters,
+            hold_floor=self._gesture_hold,
+            gate_callback=self._on_gate,
         )
 
     def _sync_pedals(self) -> None:

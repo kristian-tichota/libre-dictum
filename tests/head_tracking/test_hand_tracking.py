@@ -12,6 +12,7 @@ from libre_dictum.settings import (  # noqa: E402
     HeadTrackingSettings,
 )
 from libre_dictum.tracking import tracker as tracker_module  # noqa: E402
+from libre_dictum.tracking.gestures import NO_FLOOR, HoldFloor  # noqa: E402
 from libre_dictum.tracking.hands import Calibration, Hand  # noqa: E402
 from libre_dictum.tracking.tracker import FaceRotationTracker, hands_from  # noqa: E402
 
@@ -89,6 +90,8 @@ def tracker(
     held=None,
     meters=None,
     wants_meters=False,
+    floor=NO_FLOOR,
+    gates=None,
 ):
     """A tracker with no thread and no camera, collecting (name, pressed) as it goes."""
     hand_settings = (
@@ -119,6 +122,8 @@ def tracker(
             else None
         ),
         wants_meters=lambda: wants_meters,
+        hold_floor=lambda: floor,
+        gate_callback=(gates.append if gates is not None else None),
     )
 
 
@@ -423,6 +428,66 @@ class TestWhatADisplayIsTold:
         assert readings[0][1] == ()
 
 
+class TestTheGateOnTheCameraThread:
+    """A shape serving a lengthened hold is reported while it fills, and cleared after."""
+
+    SHAPE = {"fist": {"hold": 200, "handFist": {"min": 0.6}}}
+    FLOOR = HoldFloor(0.9, frozenset({"fist"}))
+
+    def run(self, monkeypatch, subject, seconds):
+        """Hold a fist at sixty frames a second."""
+        clock = [1000.0]
+        monkeypatch.setattr(tracker_module.time, "monotonic", lambda: clock[0])
+        subject._read_hands(FakeLandmarker(HandResult([FIST])), object(), 0)
+        for _ in range(round(seconds * 60)):
+            subject._handle_result(FaceResult())
+            clock[0] += 1 / 60
+
+    def test_the_floor_lengthens_the_hold(self, monkeypatch):
+        events = []
+        subject = tracker(gestures=self.SHAPE, hands=True, events=events, floor=self.FLOOR)
+
+        self.run(monkeypatch, subject, 0.5)
+        assert pressed(events) == []
+
+        self.run(monkeypatch, subject, 1.0)
+        assert pressed(events) == ["fist"]
+
+    def test_a_shape_serving_its_hold_is_reported_with_its_progress(self, monkeypatch):
+        gates = []
+        subject = tracker(gestures=self.SHAPE, hands=True, floor=self.FLOOR, gates=gates)
+
+        self.run(monkeypatch, subject, 0.5)
+
+        assert gates[-1].name == "fist"
+        assert gates[-1].progress == pytest.approx(0.5, abs=0.1)
+
+    def test_firing_clears_it(self, monkeypatch):
+        gates = []
+        subject = tracker(gestures=self.SHAPE, hands=True, floor=self.FLOOR, gates=gates)
+
+        self.run(monkeypatch, subject, 1.0)
+
+        assert gates[-1] is None
+
+    def test_a_shape_the_mode_does_not_bind_is_not_reported(self, monkeypatch):
+        gates = []
+        floor = HoldFloor(0.9, frozenset())
+        subject = tracker(gestures=self.SHAPE, hands=True, floor=floor, gates=gates)
+
+        self.run(monkeypatch, subject, 0.5)
+
+        assert gates == []
+
+    def test_it_is_thinned_while_one_shape_fills(self, monkeypatch):
+        gates = []
+        subject = tracker(gestures=self.SHAPE, hands=True, floor=self.FLOOR, gates=gates)
+
+        self.run(monkeypatch, subject, 0.5)
+
+        assert 1 < len(gates) <= 0.5 / tracker_module.GATE_INTERVAL_SECONDS + 1
+
+
 class TestTheAppWiresAllThreeCallbacks:
     """A callback the app forgets to pass is a feature that is silently not there."""
 
@@ -447,6 +512,8 @@ class TestTheAppWiresAllThreeCallbacks:
         assert subject.held_callback == application._on_gestures_held
         assert subject.meter_callback == application._on_meters
         assert subject.wants_meters == application._wants_meters
+        assert subject.hold_floor == application._gesture_hold
+        assert subject.gate_callback == application._on_gate
 
     def test_with_no_display_socket_nothing_wants_the_readings(self, backend, tmp_path):
         application = self.app(backend, tmp_path)
@@ -459,6 +526,44 @@ class TestTheAppWiresAllThreeCallbacks:
 
         application._on_gestures_held(("fist",))
         application._on_meters((), ())
+        application._on_gate(None)
+
+    def test_a_mode_without_a_floor_gates_nothing(self, backend, tmp_path):
+        assert self.app(backend, tmp_path)._gesture_hold() == NO_FLOOR
+
+
+class TestTheFloorComesFromTheGestureLayer:
+    """The gesture layer's mode decides, whatever the voice layer is in."""
+
+    CONFIG = {
+        "enable_head_tracking": True,
+        "ht_model_path": "face.task",
+        "modes": {
+            "root mode": {"type": "vosk", "path": "m"},
+            "::page": {"ht_gesture_hold_seconds": 0.9, "gestures": {"pucker": "esc"}},
+        },
+    }
+
+    def app(self, backend, tmp_path):
+        from libre_dictum.app import Application
+        from libre_dictum.settings import parse_settings
+
+        application = Application(parse_settings(self.CONFIG, tmp_path), backend=backend)
+        application.modes.switch("gesture:::page")
+        return application
+
+    def test_the_floor_and_the_bound_shapes_are_the_gesture_layers(self, backend, tmp_path):
+        floor = self.app(backend, tmp_path)._gesture_hold()
+
+        assert floor == HoldFloor(0.9, frozenset({"pucker"}))
+
+    def test_a_sleeping_gesture_layer_keeps_the_floor_and_gates_nothing(self, backend, tmp_path):
+        from libre_dictum.layers import Layer
+
+        application = self.app(backend, tmp_path)
+        application._sleep.request([Layer.GESTURE], asleep=True, now=0.0, from_program=True)
+
+        assert application._gesture_hold() == HoldFloor(0.9, frozenset())
 
 
 class TestAHandModelThatFails:

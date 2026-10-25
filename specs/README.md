@@ -180,3 +180,11 @@ stable, so a new decision MUST be appended and MUST NOT be inserted.
     drawn only over the second half of the dwell, because most stops that qualify are left before
     they click. Only the absolute law knows where the pointer is, so a dwell beside the rate law is
     a load error. The click is a left click; other buttons stay on their own bindings.
+35. **A mode may lengthen every gesture's hold, and only such a mode draws the gate.** A layout
+    whose gestures pick answers pays more for a misfire than for a slower pick, and there a
+    misfire is noticed only after it has picked. The floor belongs to the gesture layer's mode
+    rather than to each gesture, so every shape keeps its measured `hold` everywhere else. The
+    gate names one shape, the one furthest into its hold, with the condition nearest to breaking
+    it, because the lengthened hold is the only time in which a line can be read and the shape
+    relaxed. A mode without the floor draws nothing, since a hold of a few hundred milliseconds
+    ends before the line could be read.

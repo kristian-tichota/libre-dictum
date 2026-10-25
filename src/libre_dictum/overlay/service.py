@@ -12,7 +12,7 @@ from ..errors import ProtocolError
 from ..health import Health
 from ..input.dsl import hud_group
 from ..layers import LayerState, SleepView
-from ..meters import GestureMeter, HandReading, Microphone
+from ..meters import Gate, GestureMeter, HandReading, Microphone
 from ..settings import OverlaySettings
 from ..sockets import listen_privately, staging_path
 from ..status import HeldInput
@@ -133,6 +133,7 @@ class HudService:
         self._microphone: Microphone | None = None
         self._dot: protocol.CalibrationDot | None = None
         self._dwell: protocol.DwellRing | None = None
+        self._gate: Gate | None = None
         self._meters_on = True
         self._chip = chip
         self._sheet = Sheet(open_at_start=sheet)
@@ -313,6 +314,12 @@ class HudService:
         """Show the ring around a stopped pointer, or None to take it away."""
         with self._lock:
             self._dwell = ring
+        self._publish()
+
+    def set_gate(self, gate: Gate | None) -> None:
+        """Show the gesture serving its hold, or None to take it away."""
+        with self._lock:
+            self._gate = gate
         self._publish()
 
     def set_held(self, held: HeldInput) -> None:
@@ -526,6 +533,7 @@ class HudService:
             page=str(self._sheet.page),
             dot=self._dot,
             dwell=None if self._dark else self._dwell,
+            gate=None if self._dark else self._gate,
         )
 
     @property

@@ -543,8 +543,25 @@ that drag ends when the hand opens, when the hand leaves the frame, or when the 
 click and a drag are then different shapes rather than different mechanisms. An unbound edge is
 silent and produces no warning.
 
-The phrase `overlay gestures` draws the table. It is the only place a gesture bound to a key or a
-button is visible, because the modes page shows only the gestures that switch modes.
+The phrase `overlay gestures` draws the table. It is the only place that lists every gesture bound
+to a key or a button, because the modes page shows only the gestures that switch modes.
+
+### Hold floor (per mode)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `ht_gesture_hold_seconds` | number or `null` | `null` | Seconds every gesture MUST hold while the **gesture** layer is in this mode. A longer `hold` of its own still applies. |
+
+A mode that sets it also draws the **gate** on the chip while a shape that it binds serves its
+hold: a bar that fills over the hold, the shape with its press response, and the condition nearest
+to breaking the hold with its value and threshold. The gate disappears when the shape fires or
+breaks, so the chip shows nothing while no bound shape is holding. `0` draws the gate and leaves
+every `hold` as configured. The floor suits a layout in which a gesture picks an answer, because a
+misfire there costs more than a slower pick.
+
+```json
+"page mode": { "ht_gesture_hold_seconds": 0.9, "gestures": { "left_pinch": "alt + 3" } }
+```
 
 ## Hand scores
 

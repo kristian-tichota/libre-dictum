@@ -261,6 +261,15 @@ class ChipSurface(Surface):
         self._layers = _label("", "axis")
         self._gestures = _label("", "hearing")
         self._gestures.set_ellipsize(3)
+        self._gate = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._hold = Gtk.ProgressBar()
+        self._hold.add_css_class("countdown")
+        self._gate_line = _label("", "hearing")
+        self._gate_line.set_ellipsize(3)
+        self._gate_condition = _label("", "meter")
+        self._gate_condition.set_ellipsize(3)
+        for widget in (self._hold, self._gate_line, self._gate_condition):
+            self._gate.append(widget)
         self._sleep = _label("", "sleep")
         self._fault = _label("", "fault")
         self._fault.set_wrap(True)
@@ -274,6 +283,7 @@ class ChipSurface(Surface):
             self._layers,
             self._sleep,
             self._gestures,
+            self._gate,
             heard,
             self._wave,
             self._countdown,
@@ -294,6 +304,10 @@ class ChipSurface(Surface):
         gestures = chip.gesture_line
         self._gestures.set_text(gestures)
         self._gestures.set_visible(bool(gestures))
+        self._gate.set_visible(chip.gate is not None)
+        self._hold.set_fraction(chip.gate.progress if chip.gate is not None else 0.0)
+        self._gate_line.set_text(chip.gate_line)
+        self._gate_condition.set_text(chip.gate_condition)
         sleep = chip.sleep_line
         self._sleep.set_text(sleep)
         self._sleep.set_visible(bool(sleep))

@@ -10,7 +10,7 @@ import pytest
 from libre_dictum.errors import ProtocolError
 from libre_dictum.health import Health
 from libre_dictum.layers import LayerState
-from libre_dictum.meters import GestureMeter, HandReading, Microphone, Reading
+from libre_dictum.meters import Gate, GestureMeter, HandReading, Microphone, Reading
 from libre_dictum.overlay import model, protocol
 from libre_dictum.status import Grip, HeldInput
 
@@ -277,6 +277,7 @@ _NON_DEFAULT: dict[str, object] = {
     "microphone": Microphone(levels=(0.25, 0.5), gate=0.4, recording=True, quiet=0.5, patience=2),
     "dot": protocol.CalibrationDot(x=0.1, y=0.9, index=2, total=9, settled=0.5),
     "dwell": protocol.DwellRing(x=0.25, y=0.75, progress=0.5, clicked=True),
+    "gate": Gate("fist", elapsed=0.3, hold=0.9, readings=(Reading("handFist", 0.9, 0.8, None),)),
 }
 
 

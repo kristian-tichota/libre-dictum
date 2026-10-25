@@ -4,7 +4,7 @@ import pytest
 
 from libre_dictum.health import Health
 from libre_dictum.layers import Layer, LayerState, SleepView
-from libre_dictum.meters import GestureMeter, HandReading, Microphone, Reading
+from libre_dictum.meters import Gate, GestureMeter, HandReading, Microphone, Reading
 from libre_dictum.overlay import model, protocol
 from libre_dictum.overlay.hud import render
 from libre_dictum.overlay.protocol import CalibrationDot, DwellRing, State
@@ -970,6 +970,31 @@ class TestTheChipsHeldGestureLine:
         )
 
         assert render.chip_of(frame, None).gesture_line == "gesture: fist"
+
+
+class TestTheChipsGateLine:
+    """A shape serving a lengthened hold, drawn before it fires."""
+
+    GATE = Gate("fist", elapsed=0.45, hold=0.9, readings=(Reading("handFist", 0.91, 0.85),))
+
+    def chip(self, catalogue, gate=GATE):
+        frame = protocol.state_of(model.Snapshot(layers=LayerState(voice="root mode")), gate=gate)
+        return render.chip_of(frame, catalogue(GESTURED))
+
+    def test_with_nothing_holding_there_is_no_line(self, catalogue):
+        assert self.chip(catalogue, gate=None).gate_line == ""
+
+    def test_it_names_the_shape_and_its_response(self, catalogue):
+        assert self.chip(catalogue).gate_line == "gesture: fist → hold(left_mouse)"
+
+    def test_beneath_it_the_condition_nearest_to_breaking(self, catalogue):
+        assert self.chip(catalogue).gate_condition == "handFist 0.91 >0.85"
+
+    def test_the_bar_is_the_share_of_the_hold_served(self, catalogue):
+        assert self.chip(catalogue).gate.progress == pytest.approx(0.5)
+
+    def test_a_shape_with_nothing_bound_is_still_named(self, catalogue):
+        assert self.chip(catalogue, Gate("blink", hold=0.9)).gate_line == "gesture: blink"
 
 
 class TestTheChipsLayerLine:

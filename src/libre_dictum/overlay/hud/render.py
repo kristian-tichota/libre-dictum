@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum, auto
 
-from ...meters import GestureMeter, HandReading, Microphone
+from ...meters import Gate, GestureMeter, HandReading, Microphone
 from ..protocol import (
     Catalogue,
     DwellRing,
@@ -157,6 +157,8 @@ class Chip:
     layers: tuple[tuple[str, str], ...] = ()
     held: tuple[KeyCard, ...] = ()
     gestures: tuple[tuple[str, str], ...] = ()
+    gate: Gate | None = None
+    gate_response: str = ""
     saved: str | None = None
     utterance: str = ""
     matched: bool = False
@@ -195,6 +197,21 @@ class Chip:
             (GESTURE_HELD if response else GESTURE_BARE).format(name=name, response=response)
             for name, response in self.gestures
         )
+
+    @property
+    def gate_line(self) -> str:
+        """The shape serving its hold, and what it will do."""
+        if self.gate is None:
+            return ""
+        return (GESTURE_HELD if self.gate_response else GESTURE_BARE).format(
+            name=self.gate.name, response=self.gate_response
+        )
+
+    @property
+    def gate_condition(self) -> str:
+        """The condition nearest to breaking the hold, with its value and threshold."""
+        weakest = self.gate.weakest if self.gate is not None else None
+        return weakest.describe() if weakest is not None else ""
 
     @property
     def swatch(self) -> tuple[int, int, int] | None:
@@ -288,6 +305,8 @@ def chip_of(state: State | None, catalogue: Catalogue | None = None) -> Chip:
         layers=_elsewhere(state),
         held=state.held,
         gestures=_held_gestures(state, catalogue),
+        gate=state.gate,
+        gate_response=_press(state, catalogue, state.gate.name) if state.gate else "",
         saved=state.saved,
         utterance=_utterance(state),
         matched=state.matched is not None,
@@ -313,13 +332,15 @@ def wave(
 
 
 def _held_gestures(state: State, catalogue: Catalogue | None) -> tuple[tuple[str, str], ...]:
-    """The held gestures paired with what each one does, off the *gesture* layer's mode."""
+    """The held gestures paired with what each one does."""
+    return tuple((name, _press(state, catalogue, name)) for name in state.held_gestures)
+
+
+def _press(state: State, catalogue: Catalogue | None, name: str) -> str:
+    """What the gesture does on press, off the *gesture* layer's mode."""
     mode = catalogue.mode(state.gesture_mode or state.mode) if catalogue is not None else None
-    pairs = []
-    for name in state.held_gestures:
-        binding = mode.gesture(name) if mode is not None else None
-        pairs.append((name, binding.press if binding is not None else ""))
-    return tuple(pairs)
+    binding = mode.gesture(name) if mode is not None else None
+    return binding.press if binding is not None else ""
 
 
 def _elsewhere(state: State) -> tuple[tuple[str, str], ...]:

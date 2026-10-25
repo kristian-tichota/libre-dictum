@@ -1035,6 +1035,31 @@ class TestTheControlLaw:
             settings_of(data)
 
 
+class TestTheGestureHoldFloor:
+    """ht_gesture_hold_seconds: the least hold while the gesture layer is in a mode."""
+
+    def config(self, **root):
+        return {
+            "modes": {
+                "root": {"type": "vosk", "path": "m", **root},
+                "other": {"type": "vosk", "path": "m"},
+            }
+        }
+
+    def test_no_mode_has_a_floor_unless_asked(self, settings_of):
+        assert settings_of(self.config()).modes["root"].gesture_hold is None
+
+    def test_a_mode_keeps_its_floor_to_itself(self, settings_of):
+        settings = settings_of(self.config(ht_gesture_hold_seconds=0.9))
+
+        assert settings.modes["root"].gesture_hold == 0.9
+        assert settings.modes["other"].gesture_hold is None
+
+    def test_a_negative_floor_is_refused_by_mode_name(self, settings_of):
+        with pytest.raises(ConfigError, match="'root' has 'ht_gesture_hold_seconds'"):
+            settings_of(self.config(ht_gesture_hold_seconds=-1))
+
+
 class TestTheScreenCalibration:
     """ht_screen_calibration: where a head angle points."""
 

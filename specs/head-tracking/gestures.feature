@@ -322,6 +322,38 @@ Feature: Facial gestures as commands
       And the gesture set is reloaded
       Then the dwell starts again from zero
 
+  Rule: A mode may lengthen every hold while the gesture layer is in it
+
+    A layout whose gestures pick answers pays more for a misfire than for a slower pick.
+    `ht_gesture_hold_seconds` raises every hold to at least that many seconds while the gesture
+    layer is in the mode that sets it, and every other mode keeps the configured holds.
+
+    @design-decision
+    Scenario: The floor lengthens a shorter hold
+      Given the gesture "pucker" has a "hold" of 200
+      And the gesture layer is in a mode with "ht_gesture_hold_seconds" of 0.9
+      When "mouthPucker" has read 0.95 for 500 milliseconds
+      Then no gesture fires
+      When "mouthPucker" has read 0.95 for 900 milliseconds
+      Then the gesture "pucker" fires
+
+    Scenario: A longer hold of its own still applies
+      Given the gesture "pucker" has a "hold" of 1200
+      And the gesture layer is in a mode with "ht_gesture_hold_seconds" of 0.9
+      When "mouthPucker" has read 0.95 for 900 milliseconds
+      Then no gesture fires
+
+    Scenario: Another mode keeps the configured hold
+      Given the gesture "pucker" has a "hold" of 200
+      And the gesture layer is in a mode without "ht_gesture_hold_seconds"
+      When "mouthPucker" has read 0.95 for 200 milliseconds
+      Then the gesture "pucker" fires
+
+    Scenario: A negative floor is refused at load
+      Given a mode with "ht_gesture_hold_seconds" of -1
+      When the configuration is loaded
+      Then loading fails and names "ht_gesture_hold_seconds"
+
   Rule: A gesture definition is checked at load, not on the camera thread
 
     `hold` sits beside the feature names, so a mistyped one would be read as a feature whose

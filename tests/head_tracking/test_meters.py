@@ -1,6 +1,6 @@
 import pytest
 
-from libre_dictum.meters import ABSENT, FINGERS, GestureMeter, HandReading, Reading
+from libre_dictum.meters import ABSENT, FINGERS, Gate, GestureMeter, HandReading, Reading
 from libre_dictum.tracking.gestures import GestureRecognizer
 from libre_dictum.tracking.hands import FINGER_CHAINS, hand_readings
 
@@ -109,6 +109,29 @@ class TestOneGesture:
         )
         assert meter.waiting
         assert not meter.holds
+
+
+class TestAGestureServingItsHold:
+    def test_progress_is_the_share_of_the_hold_served(self):
+        assert Gate("pinch", elapsed=0.3, hold=0.6).progress == pytest.approx(0.5)
+
+    def test_progress_cannot_overfill(self):
+        assert Gate("pinch", elapsed=0.9, hold=0.6).progress == 1.0
+
+    def test_a_maximum_has_less_margin_the_nearer_it_is(self):
+        assert reading(0.4, maximum=0.45).margin < reading(0.1, maximum=0.45).margin
+
+    def test_the_weakest_condition_is_the_one_nearest_its_threshold(self):
+        gate = Gate(
+            "pinch",
+            readings=(
+                reading(0.95, minimum=0.5, feature="a"),
+                reading(0.55, minimum=0.5, feature="b"),
+                reading(0.1, maximum=0.45, feature="c"),
+            ),
+        )
+
+        assert gate.weakest.feature == "b"
 
 
 class TestReadingsOffTheRecognizer:

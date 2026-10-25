@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..meters import GestureMeter, Reading
+from ..meters import Gate, GestureMeter, Reading
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,17 @@ Scores = Mapping[str, float]
 GestureDefinition = Mapping[str, Any]
 
 HOLD_KEY = "hold"
+
+
+@dataclass(frozen=True, slots=True)
+class HoldFloor:
+    """The least hold every gesture serves, and the gestures whose gate is reported meanwhile."""
+
+    seconds: float = 0.0
+    gated: frozenset[str] = frozenset()
+
+
+NO_FLOOR = HoldFloor()
 
 FACE_FEATURES: tuple[str, ...] = (
     "_neutral",
@@ -144,10 +155,14 @@ class GestureRecognizer:
             sorted(self.conditions, key=lambda name: -len(self.conditions[name]))
         )
         self.active: set[str] = set()
+        self.floor = 0.0
         self._holding_since: dict[str, float] = {}
 
-    def update(self, scores: Scores, now: float = 0.0) -> tuple[list[str], list[str]]:
+    def update(
+        self, scores: Scores, now: float = 0.0, floor: float = 0.0
+    ) -> tuple[list[str], list[str]]:
         """Feed one frame of scores; return the gestures that just fired and just released."""
+        self.floor = floor
         fired: list[str] = []
         released: list[str] = []
         for name in self._order:
@@ -172,11 +187,29 @@ class GestureRecognizer:
                 continue
 
             since = self._holding_since.setdefault(name, now)
-            if now - since >= self.holds[name]:
+            if now - since >= self.hold_of(name):
                 self._holding_since.pop(name, None)
                 self.active.add(name)
                 fired.append(name)
         return fired, released
+
+    def hold_of(self, name: str) -> float:
+        """Seconds the gesture holds before it fires, the floor included."""
+        return max(self.holds[name], self.floor)
+
+    def gate(self, scores: Scores, now: float, names: Container[str]) -> Gate | None:
+        """The gesture among names furthest into its hold, or None while none is holding."""
+        waiting = [
+            Gate(
+                name=name,
+                elapsed=now - since,
+                hold=self.hold_of(name),
+                readings=tuple(condition.reading(scores) for condition in self.conditions[name]),
+            )
+            for name, since in self._holding_since.items()
+            if name in names
+        ]
+        return max(waiting, key=lambda gate: gate.progress, default=None)
 
     def _release(self, name: str, released: list[str]) -> None:
         """Drop one gesture from the active set, noting it only if it was in there."""
@@ -196,7 +229,7 @@ class GestureRecognizer:
                 name=name,
                 readings=tuple(condition.reading(scores) for condition in conditions),
                 active=name in self.active,
-                hold=self.holds[name],
+                hold=self.hold_of(name),
             )
             for name, conditions in self.conditions.items()
         )

@@ -9,7 +9,7 @@ from typing import IO, TYPE_CHECKING, Any
 
 from ..errors import ProtocolError
 from ..layers import Layer
-from ..meters import GestureMeter, HandReading, Microphone, Reading
+from ..meters import Gate, GestureMeter, HandReading, Microphone, Reading
 from ..runtime import runtime_dir
 from ..status import HeldInput, canonical
 
@@ -218,6 +218,7 @@ class State:
     microphone: Microphone | None = None
     dot: CalibrationDot | None = None
     dwell: DwellRing | None = None
+    gate: Gate | None = None
 
     @property
     def missed(self) -> bool:
@@ -334,6 +335,7 @@ def _state_json(state: State) -> dict[str, Any]:
         "microphone": _microphone_json(state.microphone),
         "dot": _dot_json(state.dot),
         "dwell": _dwell_json(state.dwell),
+        "gate": _gate_json(state.gate),
     }
 
 
@@ -364,16 +366,30 @@ def _dwell_json(ring: DwellRing | None) -> list[float] | None:
     return [ring.x, ring.y, ring.progress, 1 if ring.clicked else 0]
 
 
+def _gate_json(gate: Gate | None) -> dict[str, Any] | None:
+    if gate is None:
+        return None
+    return {
+        "name": gate.name,
+        "elapsed": gate.elapsed,
+        "hold": gate.hold,
+        "readings": _readings_json(gate.readings),
+    }
+
+
 def _meter_json(meter: GestureMeter) -> dict[str, Any]:
     return {
         "name": meter.name,
         "active": meter.active,
         "hold": meter.hold,
-        "readings": [
-            [reading.feature, reading.score, reading.minimum, reading.maximum]
-            for reading in meter.readings
-        ],
+        "readings": _readings_json(meter.readings),
     }
+
+
+def _readings_json(readings: Sequence[Reading]) -> list[list[Any]]:
+    return [
+        [reading.feature, reading.score, reading.minimum, reading.maximum] for reading in readings
+    ]
 
 
 def _hand_json(hand: HandReading) -> dict[str, Any]:
@@ -535,6 +551,7 @@ def _state_from(payload: Mapping[str, Any]) -> State:
         microphone=_microphone_from(payload.get("microphone")),
         dot=_dot_from(payload.get("dot")),
         dwell=_dwell_from(payload.get("dwell")),
+        gate=_gate_from(payload.get("gate")),
     )
 
 
@@ -588,20 +605,37 @@ def _dwell_from(payload: Any) -> DwellRing | None:
     )
 
 
+def _gate_from(payload: Any) -> Gate | None:
+    if payload is None:
+        return None
+    if not isinstance(payload, dict):
+        raise ProtocolError(f"'gate' must be null or a JSON object, not {payload!r}")
+    return Gate(
+        name=_string(payload, "name"),
+        elapsed=_number(payload, "elapsed"),
+        hold=_number(payload, "hold"),
+        readings=_readings_from(payload),
+    )
+
+
 def _meter_from(payload: Mapping[str, Any]) -> GestureMeter:
     return GestureMeter(
         name=_string(payload, "name"),
         active=_boolean(payload, "active"),
         hold=_number(payload, "hold"),
-        readings=tuple(
-            Reading(
-                feature=_at(reading, 0),
-                score=_optional_number(reading, 1),
-                minimum=_optional_number(reading, 2),
-                maximum=_optional_number(reading, 3),
-            )
-            for reading in _objects(payload, "readings", of=list)
-        ),
+        readings=_readings_from(payload),
+    )
+
+
+def _readings_from(payload: Mapping[str, Any]) -> tuple[Reading, ...]:
+    return tuple(
+        Reading(
+            feature=_at(reading, 0),
+            score=_optional_number(reading, 1),
+            minimum=_optional_number(reading, 2),
+            maximum=_optional_number(reading, 3),
+        )
+        for reading in _objects(payload, "readings", of=list)
     )
 
 
@@ -854,6 +888,7 @@ def state_of(
     page: str = PAGES[0],
     dot: CalibrationDot | None = None,
     dwell: DwellRing | None = None,
+    gate: Gate | None = None,
 ) -> State:
     """The state frame for one snapshot."""
     return State(
@@ -877,6 +912,7 @@ def state_of(
         nearest=snapshot.heard.nearest,
         dot=dot,
         dwell=dwell,
+        gate=gate,
         chip=chip,
         sheet=sheet,
         page=page,

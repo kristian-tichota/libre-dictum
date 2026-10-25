@@ -12,12 +12,12 @@ import mediapipe as mp
 import numpy as np
 
 from ..errors import CameraError
-from ..meters import GestureMeter, HandReading
+from ..meters import Gate, GestureMeter, HandReading
 from ..settings import CaptureSettings, HandTrackingSettings, HeadTrackingSettings
 from ..smoothing import Neutral, OneEuroFilter
 from .cameras import candidates, describe
 from .expressions import normalised
-from .gestures import GestureRecognizer
+from .gestures import NO_FLOOR, GestureRecognizer, HoldFloor
 from .hands import Hand, PrimaryHand, hand_readings, user_side
 from .hands import scores as hand_scores
 from .v4l2 import enumerate_cameras, resolve
@@ -34,6 +34,8 @@ RunningMode = mp.tasks.vision.RunningMode
 _DEBUG_INTERVAL_SECONDS = 0.1
 
 METER_INTERVAL_SECONDS = 0.1
+
+GATE_INTERVAL_SECONDS = 0.05
 
 RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 16.0)
 
@@ -183,6 +185,8 @@ class FaceRotationTracker:
             Callable[[tuple[GestureMeter, ...], tuple[HandReading, ...]], None] | None
         ) = None,
         wants_meters: Callable[[], bool] = lambda: False,
+        hold_floor: Callable[[], HoldFloor] = lambda: NO_FLOOR,
+        gate_callback: Callable[[Gate | None], None] | None = None,
         retry_delays: Sequence[float] = RETRY_DELAYS,
     ) -> None:
         self.settings = settings
@@ -191,6 +195,8 @@ class FaceRotationTracker:
         self.held_callback = held_callback
         self.meter_callback = meter_callback
         self.wants_meters = wants_meters
+        self.hold_floor = hold_floor
+        self.gate_callback = gate_callback
         self.gestures = GestureRecognizer(settings.gesture_definitions)
         self.face_baseline = dict(settings.face_baseline)
         self.failure: BaseException | None = None
@@ -212,6 +218,8 @@ class FaceRotationTracker:
         self._last_debug = 0.0
         self._last_meters = 0.0
         self._held: tuple[str, ...] = ()
+        self._gate: Gate | None = None
+        self._last_gate = 0.0
 
     def recenter(self) -> None:
         """Take the head's current pose as neutral."""
@@ -274,6 +282,7 @@ class FaceRotationTracker:
             self._pump_frames(capture)
         finally:
             capture.release()
+            self._show_gate(None, time.monotonic())
 
     def _open_camera(self) -> cv2.VideoCapture:
         return open_camera(self.settings.camera, self.settings.capture)
@@ -385,7 +394,9 @@ class FaceRotationTracker:
         scores.update(self._hand_scores)
 
         self._write_debug_line(scores)
-        fired, released = self.gestures.update(scores, time.monotonic())
+        floor = self.hold_floor()
+        now = time.monotonic()
+        fired, released = self.gestures.update(scores, now, floor.seconds)
         if self.gesture_callback is not None:
             for gesture in released:
                 logger.debug("Gesture released: %s", gesture)
@@ -395,6 +406,8 @@ class FaceRotationTracker:
                 self.gesture_callback(gesture, True)
 
         self._report_held()
+        gated = floor.gated
+        self._show_gate(self.gestures.gate(scores, now, gated) if gated else None, now)
         self._report_meters(scores)
 
     def _report_held(self) -> None:
@@ -404,6 +417,17 @@ class FaceRotationTracker:
             return
         self._held = held
         self.held_callback(held)
+
+    def _show_gate(self, gate: Gate | None, now: float) -> None:
+        """Say which gesture is serving its hold, thinned while the same one fills."""
+        shown = self._gate
+        if self.gate_callback is None or gate == shown:
+            return
+        filling = gate is not None and shown is not None and gate.name == shown.name
+        if filling and now - self._last_gate < GATE_INTERVAL_SECONDS:
+            return
+        self._gate, self._last_gate = gate, now
+        self.gate_callback(gate)
 
     def _report_meters(self, scores: dict[str, float]) -> None:
         """One frame of live readings, if anything is drawing them."""
