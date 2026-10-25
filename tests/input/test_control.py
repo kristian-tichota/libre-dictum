@@ -248,15 +248,19 @@ class TestTheLock:
         with pytest.raises(ConfigError, match="'nonsense' is not a defined mode"):
             parse_settings(config, config_dir)
 
-    def test_a_reload_lifts_it(self, running, socket_path):
+    def test_a_reload_keeps_it_with_the_layers_the_program_set(self, running, socket_path):
         app = running()
-        send("break locked", socket_path)
+        send("break commands", socket_path)
 
         app.reload()
-        app.dispatcher.handle("mouse mode")
+        app.executor.execute("mode(mouse mode)", origin=Layer.GESTURE)
+        held = app.modes.layer_state()
+        app.executor.execute("mode(mouse mode)", origin=Layer.GESTURE)
 
-        assert app.modes.layer_state().pedal == "mouse mode"
-        assert app.modes.layer_state().held_by is None
+        assert (held.voice, held.pedal) == ("mouse mode", "break pedals")
+        state = app.modes.layer_state()
+        assert (state.voice, state.pedal, state.held_by, state.commands) == (
+            "command mode", "break pedals", "break commands", ("::break",))
 
 
 class TestAProgramsCommands:

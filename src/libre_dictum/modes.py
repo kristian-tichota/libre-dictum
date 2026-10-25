@@ -392,7 +392,7 @@ class ModeManager:
             self._executor.clear_saved()
 
             previous_settings, self.settings = self.settings, settings
-            self.lock(False)
+            self.lock(self.locked, self._commands, self._holder)
 
             for name in set(self._streams) - set(settings.modes):
                 logger.info("Mode %r was removed", name)
@@ -420,6 +420,8 @@ class ModeManager:
                 self._layer[Layer.VOICE] = None
                 self._activate(self._first_available(settings.starting_for(Layer.VOICE)))
 
+            if self.locked and self._home not in settings.modes:
+                self._home = self._layer[Layer.VOICE]
             self._resettle_layers()
             self._publish_layers()
 
