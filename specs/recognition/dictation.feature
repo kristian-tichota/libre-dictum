@@ -208,6 +208,11 @@ Feature: Dictation with a transformer model
       When a chunk is transcribed
       Then the memory PyTorch reserved for it is returned to the driver
 
+    Scenario: ROCm convolutions bypass MIOpen
+      Given a ROCm build of PyTorch
+      When a dictation model loads
+      Then convolutions run on PyTorch's own kernels
+
   Rule: A transcription that outlasts transcribe_timeout is abandoned
 
     Scenario: A stalled transcription gives the mode back

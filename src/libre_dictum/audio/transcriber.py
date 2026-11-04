@@ -46,6 +46,15 @@ def release_cached_memory(stream: Any) -> None:
         torch.cuda.empty_cache()
 
 
+def prefer_native_convolutions() -> None:
+    """Run convolutions on PyTorch's own kernels instead of MIOpen on ROCm."""
+    import torch
+
+    if torch.version.hip:
+        # Workaround: MIOpen keeps ~1 GB of host heap and compiles a kernel per new input length.
+        torch.backends.cudnn.enabled = False
+
+
 def takes_language(call: Any) -> bool:
     """Whether call declares a language parameter of its own."""
     try:
@@ -67,6 +76,7 @@ class WhisperTranscriber:
     def __init__(self, model_name: str) -> None:
         import whisper
 
+        prefer_native_convolutions()
         self.model_name = model_name
         self._model = whisper.load_model(model_name)
         self._stream = priority_stream(self._model.device)
@@ -86,6 +96,7 @@ class TransformersTranscriber:
     def __init__(self, model_name: str, device: str = "auto") -> None:
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
+        prefer_native_convolutions()
         self.model_name = model_name
         device_map: str | dict[str, str] = "auto" if device == "auto" else {"": device}
         # Workaround: amdgpu stalls ~1 s per GPU copy from a private writable file mapping.

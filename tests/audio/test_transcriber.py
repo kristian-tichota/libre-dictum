@@ -13,6 +13,7 @@ from libre_dictum.audio.transcriber import (
     WhisperTranscriber,
     create_transcriber,
     load_cached_first,
+    prefer_native_convolutions,
     priority_stream,
     takes_language,
 )
@@ -295,6 +296,15 @@ class TestGpuMemory:
         fake_transformers(monkeypatch, gpu_model("cpu"))
         TransformersTranscriber("some/model", device="cpu").transcribe(None)
         assert torch.emptied == 0
+
+    def test_rocm_convolutions_bypass_miopen(self, torch):
+        torch.torch.version.hip = "7.14"
+        prefer_native_convolutions()
+        assert torch.torch.backends.cudnn.enabled is False
+
+    def test_cuda_convolutions_keep_cudnn(self, torch):
+        prefer_native_convolutions()
+        assert torch.torch.backends.cudnn.enabled is True
 
 
 class Stalled:
