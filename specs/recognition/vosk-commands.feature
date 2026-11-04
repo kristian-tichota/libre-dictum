@@ -93,6 +93,13 @@ Feature: Command recognition with VOSK
       When mode "root mode" loads its recognizer
       Then a warning names mode "root mode", the word "config" and the phrase "open config"
 
+  Rule: Modes that name one model share one loaded copy
+
+    Scenario: Two modes on one model load it once
+      Given modes "root mode" and "other mode" both use the model "models/small-en"
+      When the app starts
+      Then the model "models/small-en" is loaded once
+
   Rule: {rest} cannot appear in a VOSK mode
 
     @design-decision

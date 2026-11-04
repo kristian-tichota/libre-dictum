@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from .overlay.model import navigation_phrases
 from .settings import AppSettings, ModeKind, ModeSettings, spoken_phrase
@@ -56,6 +57,19 @@ def mode_vocabulary(mode: ModeSettings, settings: AppSettings) -> list[str]:
     return list(dict.fromkeys(phrases))
 
 
+_vosk_models: weakref.WeakValueDictionary[str, Any] = weakref.WeakValueDictionary()
+
+
+def shared_vosk_model(path: str) -> Any:
+    """The VOSK model at path, loaded once while any recognizer still holds it."""
+    model = _vosk_models.get(path)
+    if model is None:
+        from vosk import Model
+
+        model = _vosk_models[path] = Model(path)
+    return model
+
+
 def describe_model(mode: ModeSettings) -> str:
     """What a mode is about to load."""
     if mode.kind is ModeKind.VOSK and mode.vosk is not None:
@@ -80,6 +94,7 @@ def build_stream(
         assert mode.vosk is not None  # guaranteed by settings validation
         return VoskStream(
             mode.commands,
+            model=shared_vosk_model(mode.vosk.model_path),
             model_path=mode.vosk.model_path,
             name=mode.name,
             extra_phrases=mode_vocabulary(mode, settings),

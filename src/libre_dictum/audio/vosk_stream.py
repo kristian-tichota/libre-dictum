@@ -23,6 +23,7 @@ class VoskStream(AudioStream):
         self,
         commands: Iterable[Command],
         *,
+        model: Model,
         model_path: str,
         name: str = "commands",
         extra_phrases: Iterable[str] = (),
@@ -40,7 +41,7 @@ class VoskStream(AudioStream):
         )
         self.vocabulary = build_vocabulary(commands, extra_phrases)
         self._tracker = PartialTracker(PartialMatcher(self.vocabulary))
-        self._model = Model(model_path)
+        self._model = model
         missing = unknown_words(
             self.vocabulary, lambda word: self._model.vosk_model_find_word(word) >= 0
         )

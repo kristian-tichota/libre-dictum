@@ -1,9 +1,15 @@
+import gc
 import json
+import sys
+from types import SimpleNamespace
 
+import pytest
+
+from libre_dictum import streams
 from libre_dictum.audio.grammar import UNKNOWN_TOKEN, build_grammar, build_vocabulary, unknown_words
 from libre_dictum.pattern import CommandPattern
 from libre_dictum.settings import Command
-from libre_dictum.streams import always_recognized
+from libre_dictum.streams import always_recognized, shared_vosk_model
 
 
 def commands(*templates):
@@ -119,3 +125,34 @@ class TestGrammar:
 
     def test_the_unknown_token_is_always_offered(self):
         assert UNKNOWN_TOKEN in json.loads(build_grammar([]))
+
+
+@pytest.fixture
+def vosk_loads(monkeypatch):
+    """Replace VOSK with a model class that records every path it loads."""
+    loads: list[str] = []
+
+    class Model:
+        def __init__(self, path):
+            loads.append(path)
+
+    monkeypatch.setitem(sys.modules, "vosk", SimpleNamespace(Model=Model))
+    monkeypatch.setattr(streams, "_vosk_models", type(streams._vosk_models)())
+    return loads
+
+
+class TestSharedModel:
+    def test_modes_on_one_path_share_one_loaded_model(self, vosk_loads):
+        first, second = shared_vosk_model("small"), shared_vosk_model("small")
+
+        assert first is second
+        assert vosk_loads == ["small"]
+
+    def test_a_model_no_recognizer_holds_is_released(self, vosk_loads):
+        model = shared_vosk_model("small")
+        del model
+        gc.collect()
+
+        shared_vosk_model("small")
+
+        assert vosk_loads == ["small", "small"]
