@@ -260,7 +260,11 @@ class TestTheLock:
         assert (held.voice, held.pedal) == ("mouse mode", "break pedals")
         state = app.modes.layer_state()
         assert (state.voice, state.pedal, state.held_by, state.commands) == (
-            "command mode", "break pedals", "break commands", ("::break",))
+            "command mode",
+            "break pedals",
+            "break commands",
+            ("::break",),
+        )
 
 
 class TestAProgramsCommands:
