@@ -123,8 +123,9 @@ class TestWhereTheLanguageGoes:
 
 @pytest.fixture
 def torch(monkeypatch):
-    """Install a torch stand-in that tracks the current stream and synchronizations."""
-    state = SimpleNamespace(current=None, synchronized=[])
+    """Install a torch stand-in that tracks streams, synchronizations and cache releases."""
+    state = SimpleNamespace(current=None, synchronized=[], emptied=0)
+    cudnn = SimpleNamespace(enabled=True)
 
     class Stream:
         def __init__(self, device, priority):
@@ -142,12 +143,64 @@ def torch(monkeypatch):
         finally:
             state.current = previous
 
+    def empty_cache():
+        state.emptied += 1
+
     fake = SimpleNamespace(
         device=lambda name: SimpleNamespace(type=name.split(":")[0]),
-        cuda=SimpleNamespace(Stream=Stream, stream=stream, synchronize=state.synchronized.append),
+        cuda=SimpleNamespace(
+            Stream=Stream,
+            stream=stream,
+            synchronize=state.synchronized.append,
+            empty_cache=empty_cache,
+        ),
+        version=SimpleNamespace(hip=None),
+        backends=SimpleNamespace(cudnn=cudnn),
     )
     monkeypatch.setitem(sys.modules, "torch", fake)
+    state.torch = fake
     return state
+
+
+def fake_transformers(monkeypatch, model, loaded=None):
+    """Install a transformers stand-in that builds model and records each load's arguments."""
+
+    class Inputs(dict):
+        def to(self, device, dtype):
+            return self
+
+    class Processor:
+        def __call__(self, audio, sampling_rate, return_tensors):
+            return Inputs()
+
+        def batch_decode(self, outputs, skip_special_tokens):
+            return ["hello"]
+
+    def from_pretrained(*args, **kwargs):
+        if loaded is not None:
+            loaded.append(kwargs)
+        return model
+
+    transformers = SimpleNamespace(
+        AutoModelForSpeechSeq2Seq=SimpleNamespace(from_pretrained=from_pretrained),
+        AutoProcessor=SimpleNamespace(from_pretrained=lambda *a, **k: Processor()),
+    )
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+
+
+def gpu_model(device="cuda:0"):
+    """A model stand-in that refuses to be moved after loading."""
+
+    def move(*args, **kwargs):
+        raise AssertionError("the weights were moved after loading")
+
+    return SimpleNamespace(
+        device=device,
+        dtype=None,
+        generation_config=SimpleNamespace(),
+        generate=lambda **kwargs: [[1]],
+        to=move,
+    )
 
 
 class TestGpuPriority:
@@ -198,13 +251,8 @@ class TestGpuPriority:
             def batch_decode(self, outputs, skip_special_tokens):
                 return on("decode", ["hello"])
 
-        model = SimpleNamespace(
-            device="cuda:0",
-            dtype=None,
-            generation_config=SimpleNamespace(),
-            generate=lambda **kwargs: on("generate", [[1]]),
-        )
-        model.to = lambda device: model
+        model = gpu_model()
+        model.generate = lambda **kwargs: on("generate", [[1]])
         transformers = SimpleNamespace(
             AutoModelForSpeechSeq2Seq=SimpleNamespace(from_pretrained=lambda *a, **k: model),
             AutoProcessor=SimpleNamespace(from_pretrained=lambda *a, **k: Processor()),
@@ -216,22 +264,37 @@ class TestGpuPriority:
 
 
 class TestWeightLoading:
-    def test_the_weights_are_read_into_memory_rather_than_mapped(self, monkeypatch):
+    def test_the_weights_are_read_into_memory_rather_than_mapped(self, torch, monkeypatch):
         loaded = []
-        model = SimpleNamespace(device="cpu", to=lambda device: model)
-
-        def from_pretrained(*args, **kwargs):
-            loaded.append(kwargs)
-            return model
-
-        transformers = SimpleNamespace(
-            AutoModelForSpeechSeq2Seq=SimpleNamespace(from_pretrained=from_pretrained),
-            AutoProcessor=SimpleNamespace(from_pretrained=lambda *a, **k: print),
-        )
-        monkeypatch.setitem(sys.modules, "transformers", transformers)
-        monkeypatch.setattr(transcriber_module, "priority_stream", lambda device: None)
+        fake_transformers(monkeypatch, gpu_model("cpu"), loaded)
         TransformersTranscriber("some/model", device="cpu")
         assert loaded[0]["disable_mmap"] is True
+
+    def test_a_named_device_receives_the_weights_as_they_load(self, torch, monkeypatch):
+        loaded = []
+        fake_transformers(monkeypatch, gpu_model(), loaded)
+        TransformersTranscriber("some/model", device="cuda")
+        assert loaded[0]["device_map"] == {"": "cuda"}
+
+    def test_auto_placement_is_left_to_accelerate(self, torch, monkeypatch):
+        loaded = []
+        fake_transformers(monkeypatch, gpu_model(), loaded)
+        TransformersTranscriber("some/model")
+        assert loaded[0]["device_map"] == "auto"
+
+
+class TestGpuMemory:
+    def test_reserved_gpu_memory_is_released_after_each_transcription(self, torch, monkeypatch):
+        fake_transformers(monkeypatch, gpu_model())
+        transcriber = TransformersTranscriber("some/model", device="cuda")
+        transcriber.transcribe(None)
+        transcriber.transcribe(None)
+        assert torch.emptied == 2
+
+    def test_a_cpu_model_leaves_the_gpu_alone(self, torch, monkeypatch):
+        fake_transformers(monkeypatch, gpu_model("cpu"))
+        TransformersTranscriber("some/model", device="cpu").transcribe(None)
+        assert torch.emptied == 0
 
 
 class Stalled:

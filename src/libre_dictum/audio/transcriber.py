@@ -38,6 +38,14 @@ def priority_stream(device: Any) -> Any:
     return torch.cuda.Stream(device=device, priority=torch.cuda.Stream.priority_range()[1])
 
 
+def release_cached_memory(stream: Any) -> None:
+    """Return PyTorch's reserved GPU memory to the driver when stream is a GPU stream."""
+    import torch
+
+    if stream is not None:
+        torch.cuda.empty_cache()
+
+
 def takes_language(call: Any) -> bool:
     """Whether call declares a language parameter of its own."""
     try:
@@ -68,6 +76,7 @@ class WhisperTranscriber:
 
         with torch.cuda.stream(self._stream):
             result = self._model.transcribe(audio, language=language)
+        release_cached_memory(self._stream)
         return str(result.get("text", ""))
 
 
@@ -78,13 +87,11 @@ class TransformersTranscriber:
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
         self.model_name = model_name
-        placement = {"device_map": "auto"} if device == "auto" else {}
+        device_map: str | dict[str, str] = "auto" if device == "auto" else {"": device}
         # Workaround: amdgpu stalls ~1 s per GPU copy from a private writable file mapping.
         self._model = load_cached_first(
-            AutoModelForSpeechSeq2Seq, model_name, disable_mmap=True, **placement
+            AutoModelForSpeechSeq2Seq, model_name, disable_mmap=True, device_map=device_map
         )
-        if device != "auto":
-            self._model = self._model.to(device)
         self._processor = load_cached_first(AutoProcessor, model_name)
         self._processor_takes_language = takes_language(self._processor)
         self._stream = priority_stream(self._model.device)
@@ -105,7 +112,9 @@ class TransformersTranscriber:
         with torch.cuda.stream(self._stream):
             inputs = inputs.to(self._model.device, dtype=self._model.dtype)
             outputs = self._model.generate(**inputs, **generate_kwargs)
-            return self._processor.batch_decode(outputs, skip_special_tokens=True)[0]
+            text = self._processor.batch_decode(outputs, skip_special_tokens=True)[0]
+        release_cached_memory(self._stream)
+        return text
 
 
 @dataclass(eq=False)

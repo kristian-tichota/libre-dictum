@@ -196,6 +196,18 @@ Feature: Dictation with a transformer model
       When a chunk is transcribed
       Then the transcription runs on the default stream
 
+  Rule: A dictation model holds no memory beyond its weights
+
+    Scenario: The weights load straight onto the named device
+      Given a transformer mode with model_name "openai/whisper-large-v3" and transformer_device "cuda"
+      When the mode loads its model
+      Then no copy of the weights remains in host memory
+
+    Scenario: GPU memory reserved for a transcription is released when it ends
+      Given a transformer mode with model_name "openai/whisper-large-v3" and transformer_device "cuda"
+      When a chunk is transcribed
+      Then the memory PyTorch reserved for it is returned to the driver
+
   Rule: A transcription that outlasts transcribe_timeout is abandoned
 
     Scenario: A stalled transcription gives the mode back
