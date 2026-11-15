@@ -142,6 +142,7 @@ class SleepSwitch:
         self._deadline = 0.0
         self._notice: str | None = None
         self._notice_until = 0.0
+        self._standby = False
 
     def asleep(self, layer: Layer) -> bool:
         """Whether one mechanism is asleep."""
@@ -165,6 +166,13 @@ class SleepSwitch:
         wanted = frozenset(layers)
         if all((layer in self._asleep) is asleep for layer in wanted):
             return Confirmation.IDLE
+
+        if self._standby and not asleep:
+            if from_program:
+                return Confirmation.IDLE
+            self._notice = "refused: only a program's lock wakes this"
+            self._notice_until = now + self.confirm_seconds
+            return Confirmation.REFUSED
 
         if from_program:
             return self._apply(wanted, asleep=asleep, by=None)
@@ -207,10 +215,18 @@ class SleepSwitch:
         )
 
     def wake_everything(self) -> None:
-        """Wake every mechanism with no confirmation and no owner: what a reload does."""
-        self._asleep.clear()
+        """Wake every mechanism with no confirmation and no owner, unless standing by."""
+        self._asleep = dict.fromkeys(ALL_LAYERS) if self._standby else {}
         self._pending = None
         self._notice = None
+
+    def stand_by(self, standing: bool) -> bool:
+        """Hold every mechanism asleep, or wake them all; report whether anything changed."""
+        if standing == self._standby:
+            return False
+        self._standby = standing
+        self.wake_everything()
+        return True
 
     def _not_theirs(self, wanted: frozenset[Layer], by: Layer | None) -> frozenset[Layer]:
         """The mechanisms owning a sleep by may not undo."""

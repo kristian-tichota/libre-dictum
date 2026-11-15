@@ -158,6 +158,32 @@ Feature: Commands from other programs
       When the configuration is loaded
       Then loading fails with an error naming "not a defined mode"
 
+  Rule: With sleep_unless_locked, the session is awake only under a lock
+
+    Background:
+      Given "sleep_unless_locked" is true
+      And the control command "break locked" is mapped to "lock() + mode(pedal:break pedals)"
+      And the control command "break unlocked" is mapped to "unlock() + mode(pedal:voice)"
+
+    Scenario: The session starts asleep
+      Then every mechanism is asleep
+
+    Scenario: No mechanism and no reload wakes it
+      When I say "wake up" twice
+      And the configuration is reloaded
+      Then every mechanism is asleep
+
+    Scenario: A lock wakes it and an unlock puts it back to sleep
+      When a program sends "break locked"
+      Then nothing is asleep
+      When a program sends "break unlocked"
+      Then every mechanism is asleep
+
+    Scenario: No control command locks
+      Given no control command runs "lock()"
+      When the configuration is loaded
+      Then loading fails with an error naming "sleep_unless_locked"
+
   Rule: Anything else is refused
 
     Scenario: An undeclared name

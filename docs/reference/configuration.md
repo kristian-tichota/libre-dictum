@@ -42,6 +42,7 @@ rather than chosen has an ordered procedure in [Calibration order](calibration.m
 | `panic_command` | string or `null` | `"release everything"` | Releases every held key and the saved value, from any mode. Setting it to `null` removes the only hands-free recovery from a stuck modifier. |
 | `previous_mode_keyword` | string or `null` | `"previous mode"` | Returns to the previously active mode. |
 | `sleep_confirm_seconds` | number | `5` | How long a `sleep()` or `wake()` waits to be repeated. This is the entire misfire guard; see [Sleep](#sleep). |
+| `sleep_unless_locked` | boolean | `false` | Every mechanism sleeps while no program holds the lock. See [Control](#control). |
 | `enable_systray` | boolean | `false` | Mode colour, a glyph per held modifier, a mark on fault. Needs the `system-tray` extra. |
 | `enable_head_tracking` | boolean | `false` | Pointer and gestures from a webcam. Needs `head-tracking`. |
 | `enable_pedals` | boolean | `false` | USB HID pedal board. Needs `pedals`. |
@@ -189,6 +190,11 @@ runs `lock()` keeps the pedal and gesture layers where the program put them: unt
 `unlock()`, a switch that voice, a gesture or a pedal asks for moves the voice layer alone, and
 going back returns to the voice mode the program set. A reload keeps the lock. `lock(::name)` adds
 the commands of `::name` to every VOSK mode for as long as the lock holds.
+
+With `sleep_unless_locked` on, the session starts asleep, `lock()` wakes every mechanism, and
+`unlock()` puts every mechanism to sleep and releases every held key. While no program holds the
+lock, a wake from a mechanism, from a program or from a reload has no effect. The setting MUST be
+paired with a control command that runs `lock()`; otherwise loading fails.
 
 ```json
 "enable_control": true,

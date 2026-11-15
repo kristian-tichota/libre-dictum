@@ -211,6 +211,7 @@ class Application:
 
     def start(self) -> None:
         """Start recognizers, head tracking and the tray, then say what came up."""
+        self._stand_by()
         self._publish_views()
         self._open_display_socket()
         self.modes.start(cancelled=self._shutdown)
@@ -280,6 +281,7 @@ class Application:
         self._faults.pop("configuration", None)
         self._forget_held()
         self._wake_everything()
+        self._stand_by()
         self._publish_views()
         self._sync_head_tracking()
         self._sync_pedals()
@@ -395,6 +397,20 @@ class Application:
 
     def _lock_modes(self, locked: bool, argument: str) -> None:
         self.modes.lock(locked, parse_names(argument), holder=self._controlling)
+        self._stand_by()
+
+    def _stand_by(self) -> None:
+        """Hold every mechanism asleep while sleep_unless_locked is on and nothing locks."""
+        standing = self.settings.sleep_unless_locked and not self.modes.locked
+        with self._sleep_lock:
+            changed = self._sleep.stand_by(standing)
+        if not changed:
+            return
+        logger.info("Every mechanism %s", "sleeps until a lock" if standing else "wakes: locked")
+        if standing:
+            self.executor.release_all()
+            self._forget_held()
+        self._publish_sleep()
 
     def _on_tell(self, name: str) -> None:
         """tell(...) in a response."""

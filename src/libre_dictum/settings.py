@@ -398,6 +398,17 @@ class ModeSettings:
         return f"{label} (imported from {origin.group} in {origin.source})"
 
 
+def _runs_lock(response: str) -> bool:
+    """Whether response runs lock(...)."""
+    if "lock(" not in response:
+        return False
+    try:
+        tokens = validate_response(response)
+    except CommandSyntaxError:
+        return False
+    return any(isinstance(token, VerbToken) and token.verb == "lock" for token in tokens)
+
+
 def _locked_names(response: str) -> Iterator[str]:
     """The modes every lock(...) in response adds the commands of."""
     if "lock(" not in response:
@@ -420,6 +431,7 @@ class AppSettings:
     layer_modes: dict[str, ModeSettings] = field(default_factory=dict)
     reload_command: str = DEFAULT_RELOAD_COMMAND
     sleep_confirm_seconds: float = DEFAULT_CONFIRM_SECONDS
+    sleep_unless_locked: bool = False
     panic_command: str | None = DEFAULT_PANIC_COMMAND
     previous_mode_keyword: str | None = DEFAULT_PREVIOUS_MODE_KEYWORD
     enable_systray: bool = False
@@ -1933,6 +1945,7 @@ def parse_settings(
         layer_modes=layer_modes,
         reload_command=spoken_phrase(data.get("reload_command", DEFAULT_RELOAD_COMMAND)),
         sleep_confirm_seconds=_confirm_seconds(data),
+        sleep_unless_locked=bool(data.get("sleep_unless_locked", False)),
         panic_command=_optional_phrase(data.get("panic_command", DEFAULT_PANIC_COMMAND)),
         previous_mode_keyword=_optional_phrase(
             data.get("previous_mode_keyword", DEFAULT_PREVIOUS_MODE_KEYWORD)
@@ -1958,7 +1971,18 @@ def parse_settings(
     if settings.pedal is not None:
         _check_pedals(settings.layer_modes, settings.pedal)
     _check_responses(settings)
+    _check_sleep_unless_locked(settings)
     return settings
+
+
+def _check_sleep_unless_locked(settings: AppSettings) -> None:
+    """Reject sleep_unless_locked when no control command could ever lock."""
+    commands = settings.control.commands.values() if settings.control is not None else ()
+    if settings.sleep_unless_locked and not any(_runs_lock(r) for r in commands):
+        raise ConfigError(
+            "'sleep_unless_locked' is on, but no control command runs lock(), "
+            "so nothing could ever wake the session."
+        )
 
 
 def _resolve_model_path(raw: str, config_dir: Path, *, what: str) -> str:

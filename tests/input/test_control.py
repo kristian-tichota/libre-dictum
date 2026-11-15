@@ -267,6 +267,58 @@ class TestTheLock:
         )
 
 
+class TestSleepUnlessLocked:
+    STANDING = {**CONFIG, "sleep_unless_locked": True}
+
+    def test_every_mechanism_starts_asleep(self, running):
+        app = running(self.STANDING)
+
+        assert all(app.asleep(layer) for layer in Layer)
+
+    def test_no_mechanism_can_wake_it(self, running):
+        app = running(self.STANDING)
+
+        for origin in Layer:
+            app._request_sleep("", False, origin)
+            app._request_sleep("", False, origin)
+
+        assert app.asleep()
+
+    def test_a_reload_leaves_it_asleep(self, running, config_dir):
+        (config_dir / "config.json").write_text(json.dumps(self.STANDING))
+        app = running(self.STANDING)
+
+        app.reload()
+
+        assert app.asleep()
+
+    def test_a_lock_wakes_it_and_an_unlock_puts_it_back(self, running, socket_path):
+        app = running(self.STANDING)
+
+        send("break locked", socket_path)
+        woken = not any(app.asleep(layer) for layer in Layer)
+        send("break unlocked", socket_path)
+
+        assert woken
+        assert app.asleep()
+
+    def test_an_unlock_releases_what_was_held(self, running, socket_path):
+        app = running(self.STANDING)
+        send("break locked", socket_path)
+        app.executor.execute("hold(shift)")
+        assert app.executor.held().held
+
+        send("break unlocked", socket_path)
+
+        assert app.executor.held().held == ()
+
+    def test_it_needs_a_control_command_that_locks(self, config_dir):
+        config = {**self.STANDING, "control": {"commands": {"go": "type(hi)"}}}
+
+        with pytest.raises(ConfigError, match="sleep_unless_locked"):
+            parse_settings(config, config_dir)
+
+
 class TestAProgramsCommands:
     @pytest.fixture
     def told(self):
