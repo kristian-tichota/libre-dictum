@@ -621,7 +621,7 @@ class Application:
             return None if binding is None else (mode, binding)
         pedals = self.modes.mode_for(Layer.PEDAL)
         stood = pedals.pedals.get(binding.pedal) if pedals is not None else None
-        return None if stood is None else (pedals, stood)
+        return None if pedals is None or stood is None else (pedals, stood)
 
     def asleep(self, layer: Layer | None = None) -> bool:
         """Whether the named mechanism is beyond reach, or every mechanism when none is named."""
