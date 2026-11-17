@@ -55,9 +55,11 @@ MARGIN = 12
 
 SHEET_WIDTH = 380
 
-FAULT_WIDTH_CHARS = 40
+CHIP_WIDTH_CHARS = 32
 
 FAULT_LINES = 3
+
+ELLIPSIZE_END = 3
 
 INDEX_COLUMNS = 2
 
@@ -198,6 +200,15 @@ def _label(text: str = "", *classes: str, xalign: float = 0.0) -> Gtk.Label:
     return label
 
 
+def _bounded(label: Gtk.Label, *, wrap: bool = False) -> Gtk.Label:
+    """Let label shrink to the chip's width, wrapping or ellipsizing what is longer."""
+    if wrap:
+        label.set_wrap(True)
+    else:
+        label.set_ellipsize(ELLIPSIZE_END)
+    return label
+
+
 def _dot_markup(colour: tuple[int, int, int] | None) -> str:
     """A colour as the same dot the tray draws; grey for a mode with none."""
     red, green, blue = colour or (150, 150, 150)
@@ -236,8 +247,7 @@ class ChipSurface(Surface):
 
         heard = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._hearing = _label("", "hearing")
-        self._utterance = _label("", "quiet")
-        self._utterance.set_ellipsize(3)
+        self._utterance = _bounded(_label("", "quiet"))
         for widget in (self._hearing, self._utterance):
             heard.append(widget)
 
@@ -258,26 +268,21 @@ class ChipSurface(Surface):
         for widget in (self._patience, self._left):
             self._countdown.append(widget)
 
-        self._layers = _label("", "axis")
-        self._gestures = _label("", "hearing")
-        self._gestures.set_ellipsize(3)
+        self._layers = _bounded(_label("", "axis"), wrap=True)
+        self._gestures = _bounded(_label("", "hearing"))
         self._gate = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._hold = Gtk.ProgressBar()
         self._hold.add_css_class("countdown")
-        self._gate_line = _label("", "hearing")
-        self._gate_line.set_ellipsize(3)
-        self._gate_condition = _label("", "meter")
-        self._gate_condition.set_ellipsize(3)
+        self._gate_line = _bounded(_label("", "hearing"))
+        self._gate_condition = _bounded(_label("", "meter"))
         for widget in (self._hold, self._gate_line, self._gate_condition):
             self._gate.append(widget)
-        self._sleep = _label("", "sleep")
-        self._fault = _label("", "fault")
-        self._fault.set_wrap(True)
-        self._fault.set_max_width_chars(FAULT_WIDTH_CHARS)
+        self._sleep = _bounded(_label("", "sleep"), wrap=True)
+        self._fault = _bounded(_label("", "fault"), wrap=True)
         self._fault.set_lines(FAULT_LINES)
-        self._fault.set_ellipsize(3)
-        self._offline = _label("", "dim")
-        self._note = _label("", "dim")
+        self._fault.set_ellipsize(ELLIPSIZE_END)
+        self._offline = _bounded(_label("", "dim"), wrap=True)
+        self._note = _bounded(_label("", "dim"), wrap=True)
         for widget in (
             top,
             self._layers,
@@ -292,6 +297,18 @@ class ChipSurface(Surface):
             self._note,
         ):
             self.body.append(widget)
+        self.body.set_size_request(self._span(heard), -1)
+
+    def _span(self, heard: Gtk.Box) -> int:
+        """The utterance line's width at CHIP_WIDTH_CHARS characters and its widest mark."""
+        self._utterance.set_width_chars(CHIP_WIDTH_CHARS)
+        widths = []
+        for mark in render.HEARING.values():
+            self._hearing.set_text(mark)
+            widths.append(heard.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
+        self._utterance.set_width_chars(-1)
+        self._hearing.set_text("")
+        return max(widths)
 
     def draw(self, chip: render.Chip) -> None:
         """Repaint in place."""
@@ -335,6 +352,14 @@ class ChipSurface(Surface):
         self._note.set_text(chip.note or "")
         self._note.set_visible(chip.note is not None)
         self.window.set_tooltip_text(chip.tooltip() or None)
+        self._fit()
+
+    def _fit(self) -> None:
+        """Hand the layer shell the chip's fixed width and its content's height."""
+        width, _, _, _ = self.window.measure(Gtk.Orientation.HORIZONTAL, -1)
+        _, height, _, _ = self.window.measure(Gtk.Orientation.VERTICAL, width)
+        if (width, height) != tuple(self.window.get_default_size()):
+            self.window.set_default_size(width, height)
 
     def _paint_wave(self, _area: Any, context: Any, width: int, height: int) -> None:
         """The levels as bars mirrored about the middle, newest on the right."""
@@ -714,7 +739,7 @@ class Hud:
 
         chip = render.chip_of(state, catalogue)
         self.chip.draw(chip)
-        self.chip.visible(allowed and (state is None or state.chip))
+        self.chip.visible(allowed and state is not None and state.chip)
 
         panel = render.panel_of(state, catalogue)
         if panel is not None:
