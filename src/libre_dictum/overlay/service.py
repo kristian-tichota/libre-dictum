@@ -104,7 +104,7 @@ class HudService:
         self,
         path: Path,
         *,
-        chip: bool = True,
+        chip: bool = False,
         sheet: bool = False,
         max_clients: int = MAX_CLIENTS,
         write_timeout: float = WRITE_TIMEOUT_SECONDS,

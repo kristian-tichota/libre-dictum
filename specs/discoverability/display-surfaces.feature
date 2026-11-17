@@ -4,11 +4,13 @@ Feature: Showing what the session is doing, in a process of its own
   The model knows what a display can show (see command-groups.feature). This file covers how that
   material reaches a display and how it is presented.
 
-  Two surfaces. The **chip** is ambient and on by default: which mode is listening, what
-  is still held down, whether anything is being heard, the last thing that was said and
-  what became of it, and the reason when something is broken. The **sheet** is summoned
-  and off by default: the group index, or one group, with the phrase that opens each thing
-  drawn next to it, so that nothing about navigating it has to be remembered.
+  Two surfaces, both summoned and off by default. Startup, a restart of either process and a
+  mode switch show neither; only a dictation mode shows the chip unasked (decision 33). The
+  **chip** states which mode is listening, what is still held down, whether anything is being
+  heard, the last thing that was said and what became of it, and the reason when something is
+  broken. It keeps one width whatever it says. The **sheet** shows the group index, or one
+  group, with the phrase that opens each thing drawn next to it, so that nothing about
+  navigating it has to be remembered.
 
   Both are drawn by a separate process, reading newline-delimited JSON off a unix socket. The
   separation is required rather than cosmetic: the core needs /dev/uinput and a Wayland client

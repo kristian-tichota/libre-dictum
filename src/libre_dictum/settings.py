@@ -296,7 +296,7 @@ class OverlaySettings:
     """The phrases that drive the on-screen display, and any per-group overrides."""
 
     chip_command: str | None = DEFAULT_CHIP_COMMAND
-    chip_enabled: bool = True
+    chip_enabled: bool = False
     meters_command: str | None = DEFAULT_METERS_COMMAND
     meters_enabled: bool = True
     sheet_open: str | None = DEFAULT_SHEET_OPEN
@@ -1097,7 +1097,7 @@ def _build_overlay(data: dict[str, Any]) -> OverlaySettings:
 
     raw = _overlay_section(block, "chip")
     chip_command = _optional_phrase(raw.get("command", DEFAULT_CHIP_COMMAND))
-    chip_enabled = bool(raw.get("enabled", True))
+    chip_enabled = bool(raw.get("enabled", False))
 
     raw = _overlay_section(block, "meters")
     meters_command = _optional_phrase(raw.get("command", DEFAULT_METERS_COMMAND))

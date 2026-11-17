@@ -420,11 +420,11 @@ Feature: Opening the display by voice
 
   Rule: the chip's startup state is configuration and its visibility is not
 
-    Scenario: It starts hidden when the config says so
+    Scenario: It starts shown when the config says so
       Given the configuration:
         """
         {
-          "overlay": { "chip": { "enabled": false } },
+          "overlay": { "chip": { "enabled": true } },
           "modes": {
             "root mode": {
               "type": "vosk", "path": "models/small-en",
@@ -434,7 +434,7 @@ Feature: Opening the display by voice
         }
         """
       And the app is running
-      Then the chip is hidden
+      Then the chip is shown
 
     Scenario: A reload that did not touch it keeps a toggle
       # Which surfaces are showing is state the user drives, like the sheet's open group.
@@ -452,7 +452,7 @@ Feature: Opening the display by voice
       And the app is running
       And I say "chip toggle"
       When I say "reload configuration"
-      Then the chip is hidden
+      Then the chip is shown
 
     Scenario: Changing the setting and reloading takes effect
       Given the configuration:
@@ -470,7 +470,7 @@ Feature: Opening the display by voice
       When config.json is replaced with:
         """
         {
-          "overlay": { "chip": { "enabled": false } },
+          "overlay": { "chip": { "enabled": true } },
           "modes": {
             "root mode": {
               "type": "vosk", "path": "models/small-en",
@@ -480,4 +480,4 @@ Feature: Opening the display by voice
         }
         """
       And I say "reload configuration"
-      Then the chip is hidden
+      Then the chip is shown

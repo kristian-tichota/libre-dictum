@@ -213,13 +213,13 @@ class TestTheSheetAcrossAModeSwitch:
         assert state.group is None
         assert state.sheet, "the sheet stays open; it only loses its place"
 
-    def test_the_sheet_starts_closed_and_the_chip_starts_open(self, service, display):
+    def test_both_start_closed(self, service, display):
         one = display()
         one.catalogue()
 
         state = one.state()
 
-        assert state.chip and not state.sheet
+        assert not state.chip and not state.sheet
 
     def test_closing_it_forgets_where_it_was(self, service, display):
         one = display()
@@ -236,7 +236,7 @@ class TestTheSheetAcrossAModeSwitch:
 
         service.toggle_chip()
 
-        assert not one.state_where(lambda s: not s.chip).chip
+        assert one.state_where(lambda s: s.chip).chip
 
 
 class TestTheChipsStartupState:
@@ -254,33 +254,33 @@ class TestTheChipsStartupState:
 
     def test_the_first_configuration_sets_it(self, socket_path, settings_of):
         running = HudService(socket_path)
-        views, overlay = self.views_with(settings_of, chip={"enabled": False})
+        views, overlay = self.views_with(settings_of, chip={"enabled": True})
 
         running.set_views(views, overlay=overlay)
 
-        assert not running.chip
+        assert running.chip
 
     def test_changing_it_and_reloading_takes_effect(self, socket_path, settings_of):
         running = HudService(socket_path)
         views, overlay = self.views_with(settings_of)
         running.set_views(views, overlay=overlay)
-        assert running.chip
+        assert not running.chip
 
-        views, overlay = self.views_with(settings_of, chip={"enabled": False})
+        views, overlay = self.views_with(settings_of, chip={"enabled": True})
         running.set_views(views, overlay=overlay)
 
-        assert not running.chip
+        assert running.chip
 
     def test_a_reload_that_did_not_touch_it_keeps_a_toggle(self, socket_path, settings_of):
         running = HudService(socket_path)
         views, overlay = self.views_with(settings_of)
         running.set_views(views, overlay=overlay)
         running.toggle_chip()
-        assert not running.chip
+        assert running.chip
 
         running.set_views(views, overlay=overlay)
 
-        assert not running.chip, "a reload undid a toggle the user had just made"
+        assert running.chip, "a reload undid a toggle the user had just made"
 
 
 class TestTheOutputTheSurfacesMayUse:
@@ -343,14 +343,11 @@ class TestADictationModeListening:
         assert state.microphone.levels == (0.2, 0.7)
 
     def test_it_shows_a_chip_that_was_switched_off(self, service):
-        service.toggle_chip()
-
         service.set_microphone(Microphone())
 
         assert service.state().chip
 
     def test_the_chip_goes_back_off_once_it_stops(self, service):
-        service.toggle_chip()
         service.set_microphone(Microphone())
 
         service.set_microphone(None)
@@ -359,8 +356,6 @@ class TestADictationModeListening:
         assert not state.chip and state.microphone is None
 
     def test_the_toggle_itself_is_left_alone(self, service):
-        service.toggle_chip()
-
         service.set_microphone(Microphone())
 
         assert not service.chip
@@ -370,7 +365,7 @@ class TestAFullSleepTakingTheDisplay:
     """overlay.sleep.hide, and the one thing it has to give back: the wake confirmation."""
 
     def running(self, socket_path, settings_of, **overlay):
-        settings = settings_of({**CONFIG, "overlay": overlay} if overlay else CONFIG)
+        settings = settings_of({**CONFIG, "overlay": {"chip": {"enabled": True}, **overlay}})
         service = HudService(socket_path)
         service.set_views(
             [
@@ -758,7 +753,7 @@ class TestThePhrasesADisplayAnswersTo:
         running = self.service_for(socket_path, settings_of)
 
         assert running.handle("chip toggle")
-        assert not running.chip
+        assert running.chip
 
     def test_a_generated_group_phrase(self, socket_path, settings_of):
         running = self.service_for(socket_path, settings_of)
@@ -821,7 +816,7 @@ class TestThePhrasesADisplayAnswersTo:
 
         running.act("chip")
 
-        assert not running.chip
+        assert running.chip
 
     @pytest.mark.parametrize("target", sorted(HUD_TARGETS))
     def test_every_target_the_loader_accepts_actually_does_something(

@@ -336,11 +336,11 @@ class TestSayingSomethingToTheDisplay:
 
     def test_the_chip_phrase_toggles_it(self, app):
         app.start()
-        assert app.hud.state().chip
+        assert not app.hud.state().chip
 
         app.streams["root mode"].on_text("chip toggle")
 
-        assert not app.hud.state().chip
+        assert app.hud.state().chip
 
     def test_a_display_phrase_shows_up_as_something_that_fired(self, app):
         app.start()

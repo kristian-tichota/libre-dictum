@@ -693,11 +693,12 @@ Write the block with `--face-report`, which measures both halves from a recorded
 
 ## The on-screen display
 
-The surfaces are drawn by the separate `libre-dictum-hud` program. The **chip** is always present
-and states the mode, the held modifiers, the held gestures and what they hold, whether anything is
-being heard, the last utterance and its effect, what is asleep, and the reason when something
-fails. The **sheet** is summoned. Every phrase below is a configured command, reserved and placed in
-the grammar like any other.
+The surfaces are drawn by the separate `libre-dictum-hud` program. Both are hidden until requested,
+and only a dictation mode shows the chip unasked, while it listens. The **chip** states the mode,
+the held modifiers, the held gestures and what they hold, whether anything is being heard, the last
+utterance and its effect, what is asleep, and the reason when something fails. The **sheet** lists
+the commands. Every phrase below is a configured command, reserved and placed in the grammar like
+any other.
 
 Where the surfaces sit and how opaque they are are properties of a *screen* rather than of a voice
 configuration, so they are command-line flags: `--chip-anchor`, `--sheet-anchor`, `--opacity`,
@@ -727,7 +728,7 @@ the display reports the restriction it could not apply.
 | Key | Default | Meaning |
 |---|---|---|
 | `command` | `"chip toggle"` | Shows and hides the chip. `null` removes the phrase rather than the chip. |
-| `enabled` | `true` | Whether the chip is shown at startup. On reload it is applied only if *this setting* changed, so a reload cannot undo a toggle applied by voice. |
+| `enabled` | `false` | Whether the chip is shown at startup. On reload it is applied only if *this setting* changed, so a reload cannot undo a toggle applied by voice. |
 | `open` / `close` | `"overlay open"` / `"overlay close"` | A **pair** rather than a toggle, because a misheard phrase repeated must not undo itself. |
 | `modes` | `"overlay modes"` | The current mode and what reaches every other mode, one column per mechanism, derived from the configuration. |
 | `pedals` | `"overlay pedals"` | Both edges of every pedal the **board** has, so an unbound one is a drawn gap. |

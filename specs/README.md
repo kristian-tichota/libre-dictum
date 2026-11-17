@@ -190,3 +190,7 @@ stable, so a new decision MUST be appended and MUST NOT be inserted.
     ends before the line could be read. A shape draws its gate only after a tenth of a second,
     because a hand or a face passes through many shapes on the way to the one it means, and a
     gate for each of them would flicker.
+36. **No surface appears unasked, except a dictation mode's chip.** Startup, a restart of either
+    process and a mode switch draw nothing, because a surface that appears on its own covers what
+    is on screen without having been asked for. The dictation chip is the one exception, for the
+    reason decision 33 gives. A shown chip keeps one width, so the dictation wave keeps one size.
