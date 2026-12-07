@@ -55,13 +55,13 @@ def prefer_native_convolutions() -> None:
         torch.backends.cudnn.enabled = False
 
 
-def takes_language(call: Any) -> bool:
-    """Whether call declares a language parameter of its own."""
+def takes(call: Any, parameter: str) -> bool:
+    """Whether call declares parameter by name."""
     try:
         parameters = inspect.signature(call).parameters
     except (TypeError, ValueError):
         return False
-    return "language" in parameters
+    return parameter in parameters
 
 
 class Transcriber(Protocol):
@@ -93,7 +93,9 @@ class WhisperTranscriber:
 class TransformersTranscriber:
     """Any HuggingFace speech-to-text model."""
 
-    def __init__(self, model_name: str, device: str = "auto") -> None:
+    def __init__(
+        self, model_name: str, device: str = "auto", transcript_mode: str | None = None
+    ) -> None:
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
         prefer_native_convolutions()
@@ -101,31 +103,51 @@ class TransformersTranscriber:
         device_map: str | dict[str, str] = "auto" if device == "auto" else {"": device}
         # Workaround: amdgpu stalls ~1 s per GPU copy from a private writable file mapping.
         self._model = load_cached_first(
-            AutoModelForSpeechSeq2Seq, model_name, disable_mmap=True, device_map=device_map
+            AutoModelForSpeechSeq2Seq,
+            model_name,
+            disable_mmap=True,
+            device_map=device_map,
+            use_kernels=False,
         )
         self._processor = load_cached_first(AutoProcessor, model_name)
-        self._processor_takes_language = takes_language(self._processor)
+        self._request = getattr(self._processor, "apply_transcription_request", None)
+        if transcript_mode is not None and not takes(self._request, "transcript_mode"):
+            raise ValueError(f"{model_name} has no transcript modes; unset 'transcript_mode'.")
+        self._transcript_mode = transcript_mode
+        self._processor_takes_language = takes(self._processor, "language")
         self._stream = priority_stream(self._model.device)
 
     def transcribe(self, audio: np.ndarray, language: str = "en") -> str:
         import torch
 
-        extract_kwargs: dict[str, Any] = {}
-        generate_kwargs: dict[str, Any] = {"max_new_tokens": 256}
-        if self._processor_takes_language:
-            extract_kwargs["language"] = language
-        elif getattr(self._model.generation_config, "is_multilingual", False):
-            generate_kwargs["language"] = language
+        generate_kwargs: dict[str, Any] = {}
+        decode_kwargs: dict[str, Any] = {"skip_special_tokens": True}
+        if self._request is not None:
+            request: dict[str, Any] = {"language": language}
+            if self._transcript_mode is not None:
+                request["transcript_mode"] = self._transcript_mode
+            inputs = self._request(audio, **request)
+            if "audio_chunk_index" in inputs:
+                decode_kwargs["audio_chunk_index"] = inputs["audio_chunk_index"]
+            decode = self._processor.decode
+        else:
+            generate_kwargs["max_new_tokens"] = 256
+            extract_kwargs: dict[str, Any] = {}
+            if self._processor_takes_language:
+                extract_kwargs["language"] = language
+            elif getattr(self._model.generation_config, "is_multilingual", False):
+                generate_kwargs["language"] = language
+            inputs = self._processor(
+                audio, sampling_rate=SAMPLE_RATE, return_tensors="pt", **extract_kwargs
+            )
+            decode = self._processor.batch_decode
 
-        inputs = self._processor(
-            audio, sampling_rate=SAMPLE_RATE, return_tensors="pt", **extract_kwargs
-        )
         with torch.cuda.stream(self._stream):
             inputs = inputs.to(self._model.device, dtype=self._model.dtype)
             outputs = self._model.generate(**inputs, **generate_kwargs)
-            text = self._processor.batch_decode(outputs, skip_special_tokens=True)[0]
+            text = decode(outputs, **decode_kwargs)[0]
         release_cached_memory(self._stream)
-        return text
+        return str(text)
 
 
 @dataclass(eq=False)
@@ -183,8 +205,12 @@ class BoundedTranscriber:
             )
 
 
-def create_transcriber(model_name: str, device: str = "auto") -> Transcriber:
+def create_transcriber(
+    model_name: str, device: str = "auto", transcript_mode: str | None = None
+) -> Transcriber:
     """Build the transcriber that model_name asks for."""
     if model_name.startswith(WHISPER_PREFIX):
+        if transcript_mode is not None:
+            raise ValueError(f"{model_name} has no transcript modes; unset 'transcript_mode'.")
         return WhisperTranscriber(model_name[len(WHISPER_PREFIX) :])
-    return TransformersTranscriber(model_name, device=device)
+    return TransformersTranscriber(model_name, device=device, transcript_mode=transcript_mode)

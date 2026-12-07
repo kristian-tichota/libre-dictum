@@ -183,6 +183,16 @@ Feature: Dictation with a transformer model
       When a chunk is transcribed
       Then the model is asked to decode in language "cs"
 
+    Scenario: A transcript mode reaches a model that offers one
+      Given a transformer mode with model_name "CohereLabs/cohere-transcribe-2.0" and transcript_mode "clean"
+      When a chunk is transcribed
+      Then the model is asked for a clean transcript in the configured language
+
+    Scenario: A transcript mode on a model without one fails the mode at load
+      Given a transformer mode with model_name "whisper-turbo" and transcript_mode "clean"
+      When the mode loads its model
+      Then an error is logged naming mode "dictate"
+
   Rule: Dictation on a GPU outranks other GPU work
 
     Scenario: A GPU model transcribes on the highest-priority stream
@@ -259,6 +269,11 @@ Feature: Dictation with a transformer model
       And the machine has no network connection
       When the app starts
       Then mode "dictate" transcribes speech normally
+
+    Scenario: Loading a model fetches no kernel code from the Hub
+      Given mode "dictate" names a HuggingFace model that is in the local cache
+      When the app starts
+      Then no compiled kernel is downloaded or loaded
 
     Scenario: A model that is not cached yet is fetched, and the wait is announced
       Given mode "dictate" names a HuggingFace model that is not in the local cache

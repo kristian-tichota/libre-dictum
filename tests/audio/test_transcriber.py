@@ -15,7 +15,7 @@ from libre_dictum.audio.transcriber import (
     load_cached_first,
     prefer_native_convolutions,
     priority_stream,
-    takes_language,
+    takes,
 )
 
 
@@ -29,7 +29,7 @@ def backends(monkeypatch):
             built.append(("whisper", model_name, ""))
 
     class FakeTransformers:
-        def __init__(self, model_name, device="auto"):
+        def __init__(self, model_name, device="auto", transcript_mode=None):
             built.append(("transformers", model_name, device))
 
     monkeypatch.setattr(transcriber_module, "WhisperTranscriber", FakeWhisper)
@@ -104,22 +104,22 @@ class TestWhereTheLanguageGoes:
         def cohere_like(audio, language, text=None, sampling_rate=None, **kwargs):
             pass
 
-        assert takes_language(cohere_like)
+        assert takes(cohere_like, "language")
 
     def test_a_star_kwargs_processor_is_not_credited_with_it(self):
         def whisper_like(*args, **kwargs):
             pass
 
-        assert not takes_language(whisper_like)
+        assert not takes(whisper_like, "language")
 
     def test_a_processor_with_no_language_at_all_is_left_alone(self):
         def plain(audio, sampling_rate=None, return_tensors=None):
             pass
 
-        assert not takes_language(plain)
+        assert not takes(plain, "language")
 
     def test_an_unintrospectable_callable_falls_back_to_the_old_path(self):
-        assert not takes_language(object())
+        assert not takes(object(), "language")
 
 
 @pytest.fixture
@@ -163,45 +163,107 @@ def torch(monkeypatch):
     return state
 
 
-def fake_transformers(monkeypatch, model, loaded=None):
+class Inputs(dict):
+    def to(self, device, dtype):
+        return self
+
+
+class Processor:
+    def __call__(self, audio, sampling_rate, return_tensors):
+        return Inputs()
+
+    def batch_decode(self, outputs, skip_special_tokens):
+        return ["hello"]
+
+
+class RequestProcessor:
+    """Stands in for a processor that builds a transcription request, as Cohere's v2 does."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        self.decoded: list[dict] = []
+
+    def apply_transcription_request(self, audio, language, transcript_mode="verbatim"):
+        self.requests.append({"language": language, "transcript_mode": transcript_mode})
+        return Inputs(input_features=audio, audio_chunk_index=[(0, None)])
+
+    def decode(self, outputs, skip_special_tokens, audio_chunk_index=None):
+        self.decoded.append({"audio_chunk_index": audio_chunk_index})
+        return ["hello"]
+
+
+def fake_transformers(monkeypatch, model, loaded=None, processor=None):
     """Install a transformers stand-in that builds model and records each load's arguments."""
-
-    class Inputs(dict):
-        def to(self, device, dtype):
-            return self
-
-    class Processor:
-        def __call__(self, audio, sampling_rate, return_tensors):
-            return Inputs()
-
-        def batch_decode(self, outputs, skip_special_tokens):
-            return ["hello"]
 
     def from_pretrained(*args, **kwargs):
         if loaded is not None:
             loaded.append(kwargs)
         return model
 
+    built = processor or Processor()
     transformers = SimpleNamespace(
         AutoModelForSpeechSeq2Seq=SimpleNamespace(from_pretrained=from_pretrained),
-        AutoProcessor=SimpleNamespace(from_pretrained=lambda *a, **k: Processor()),
+        AutoProcessor=SimpleNamespace(from_pretrained=lambda *a, **k: built),
     )
     monkeypatch.setitem(sys.modules, "transformers", transformers)
 
 
-def gpu_model(device="cuda:0"):
+def gpu_model(device="cuda:0", generated=None):
     """A model stand-in that refuses to be moved after loading."""
 
     def move(*args, **kwargs):
         raise AssertionError("the weights were moved after loading")
 
+    def generate(**kwargs):
+        if generated is not None:
+            generated.append(kwargs)
+        return [[1]]
+
     return SimpleNamespace(
         device=device,
         dtype=None,
         generation_config=SimpleNamespace(),
-        generate=lambda **kwargs: [[1]],
+        generate=generate,
         to=move,
     )
+
+
+class TestTranscriptionRequest:
+    """Cohere Transcribe 2 reads its language and transcript mode from a decoder prompt."""
+
+    def test_the_language_and_transcript_mode_reach_the_request(self, torch, monkeypatch):
+        processor = RequestProcessor()
+        fake_transformers(monkeypatch, gpu_model(), processor=processor)
+        transcriber = TransformersTranscriber("some/model", device="cuda", transcript_mode="clean")
+        assert transcriber.transcribe(None, language="de") == "hello"
+        assert processor.requests == [{"language": "de", "transcript_mode": "clean"}]
+
+    def test_an_unset_transcript_mode_leaves_the_model_default(self, torch, monkeypatch):
+        processor = RequestProcessor()
+        fake_transformers(monkeypatch, gpu_model(), processor=processor)
+        TransformersTranscriber("some/model", device="cuda").transcribe(None)
+        assert processor.requests[0]["transcript_mode"] == "verbatim"
+
+    def test_long_audio_is_rejoined_from_its_chunks(self, torch, monkeypatch):
+        processor = RequestProcessor()
+        fake_transformers(monkeypatch, gpu_model(), processor=processor)
+        TransformersTranscriber("some/model", device="cuda").transcribe(None)
+        assert processor.decoded == [{"audio_chunk_index": [(0, None)]}]
+
+    def test_the_model_keeps_its_own_length_limit(self, torch, monkeypatch):
+        generated = []
+        fake_transformers(monkeypatch, gpu_model(generated=generated), processor=RequestProcessor())
+        TransformersTranscriber("some/model", device="cuda").transcribe(None)
+        assert "max_new_tokens" not in generated[0]
+
+    def test_a_transcript_mode_the_model_lacks_fails_the_load(self, torch, monkeypatch):
+        fake_transformers(monkeypatch, gpu_model())
+        with pytest.raises(ValueError, match="transcript_mode"):
+            TransformersTranscriber("some/model", device="cuda", transcript_mode="clean")
+
+    def test_whisper_rejects_a_transcript_mode(self, backends):
+        with pytest.raises(ValueError, match="transcript_mode"):
+            create_transcriber("whisper-turbo", transcript_mode="clean")
 
 
 class TestGpuPriority:
@@ -270,6 +332,12 @@ class TestWeightLoading:
         fake_transformers(monkeypatch, gpu_model("cpu"), loaded)
         TransformersTranscriber("some/model", device="cpu")
         assert loaded[0]["disable_mmap"] is True
+
+    def test_no_kernel_code_is_fetched_from_the_hub(self, torch, monkeypatch):
+        loaded = []
+        fake_transformers(monkeypatch, gpu_model(), loaded)
+        TransformersTranscriber("some/model", device="cuda")
+        assert loaded[0]["use_kernels"] is False
 
     def test_a_named_device_receives_the_weights_as_they_load(self, torch, monkeypatch):
         loaded = []

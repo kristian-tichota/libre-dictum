@@ -251,6 +251,7 @@ phrases, when the mode loads.
 | `model_name` | required | A name of the form `whisper-<name>` loads openai-whisper, so `whisper-turbo` selects `turbo`. Anything else is a HuggingFace identifier. |
 | `transformer_device` | `"auto"` | `"auto"` delegates placement to accelerate. Any other value is used as given, and the weights load directly onto it. On a CUDA or ROCm device, transcription runs on the device's highest-priority stream. |
 | `lang` | `"en"` | Used where the model accepts a language. |
+| `transcript_mode` | `null` | `"clean"` omits fillers and repeated words, and `"verbatim"` keeps them. It applies only to a model that offers both, such as `CohereLabs/cohere-transcribe-2.0`; any other model fails to load with it set. `null` leaves the choice to the model. |
 | `silence_seconds` | `0.3` | Silence that ends an utterance. |
 | `max_chunk_seconds` | `30.0` | Longest chunk in one go. |
 | `energy_threshold` | `0.01` | RMS above which a block is speech. |

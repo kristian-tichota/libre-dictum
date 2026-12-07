@@ -147,6 +147,7 @@ class TransformerSettings:
     lang: str = "en"
     device: str = "auto"
     transcribe_timeout: float | None = None
+    transcript_mode: str | None = None
 
 
 POINTER_RATE = "rate"
@@ -1015,6 +1016,20 @@ def _transcribe_timeout(raw: dict[str, Any], mode_name: str) -> float | None:
     return seconds
 
 
+TRANSCRIPT_MODES = ("verbatim", "clean")
+
+
+def _transcript_mode(raw: dict[str, Any], mode_name: str) -> str | None:
+    """The transcript style to request, or None to leave it to the model."""
+    value = raw.get("transcript_mode")
+    if value is None or value in TRANSCRIPT_MODES:
+        return value
+    raise ConfigError(
+        f"Mode {mode_name!r} has 'transcript_mode' of {value!r}; expected one of "
+        f"{', '.join(map(repr, TRANSCRIPT_MODES))}, or null to leave it to the model."
+    )
+
+
 def _check_timeout_command(
     raw: dict[str, Any],
     mode_name: str,
@@ -1060,6 +1075,7 @@ def _build_mode(
             lang=raw.get("lang", "en"),
             device=raw.get("transformer_device", "auto"),
             transcribe_timeout=_transcribe_timeout(raw, name),
+            transcript_mode=_transcript_mode(raw, name),
         )
     _check_timeout_command(raw, name, kind, transformer)
 

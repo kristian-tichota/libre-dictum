@@ -64,6 +64,10 @@ dev = [
   "pillow>=10.1",
 ]
 
+[tool.uv.sources]
+# Workaround: no transformers release ships cohere_asr_v2 yet; drop once one does.
+transformers = { git = "https://github.com/huggingface/transformers", rev = "9a31dce105385cb8eb615983f624a14ac4933c59" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -42,7 +42,12 @@ class TransformerStream(AudioStream):
         self.settings = settings
         self.timeout_callback = timeout_callback
         self._transcriber = BoundedTranscriber(
-            transcriber or create_transcriber(settings.model_name, device=settings.device),
+            transcriber
+            or create_transcriber(
+                settings.model_name,
+                device=settings.device,
+                transcript_mode=settings.transcript_mode,
+            ),
             settings.transcribe_timeout,
             name=f"{name}-transcriber",
         )

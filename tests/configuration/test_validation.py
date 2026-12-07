@@ -319,6 +319,16 @@ class TestResponses:
         with pytest.raises(ConfigError, match="transcribe_timeout"):
             settings_of({"modes": {"dictate": dictate}})
 
+    def test_an_unknown_transcript_mode_is_rejected(self, settings_of):
+        dictate = {"type": "transformer", "model_name": "m", "transcript_mode": "tidy"}
+        with pytest.raises(ConfigError, match="transcript_mode.*tidy"):
+            settings_of({"modes": {"dictate": dictate}})
+
+    def test_a_transcript_mode_reaches_the_settings(self, settings_of):
+        dictate = {"type": "transformer", "model_name": "m", "transcript_mode": "clean"}
+        settings = settings_of({"modes": {"dictate": dictate}})
+        assert settings.modes["dictate"].transformer.transcript_mode == "clean"
+
     def test_a_mode_switch_to_an_unknown_mode_is_rejected(self, settings_of):
         with pytest.raises(ConfigError, match="nowhere"):
             settings_of(self.mode_with("mode(nowhere)"))
