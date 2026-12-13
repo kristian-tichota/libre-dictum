@@ -203,3 +203,17 @@ class TestModelPaths:
         config = {"modes": {"dictate": {"type": "transformer", "model_name": "openai/whisper"}}}
 
         load_settings(write_config(tmp_path, config))
+
+
+def test_script_targets_are_checked_without_running_them(tmp_path):
+    mode = {"type": "vosk", "path": "m", "commands": {"copy {any}": "script(copy;;{1})"}}
+    write_config(tmp_path, {"modes": {"root": mode}})
+    with pytest.raises(ConfigError, match="copy"):
+        load_settings(tmp_path)
+    script = tmp_path / "scripts" / "copy.py"
+    script.parent.mkdir()
+    script.write_text("def other(): pass")
+    with pytest.raises(ConfigError, match="script function"):
+        load_settings(tmp_path)
+    script.write_text("raise RuntimeError()\ndef script(text): pass")
+    assert load_settings(tmp_path).starting_mode == "root"

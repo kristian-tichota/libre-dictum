@@ -1189,3 +1189,38 @@ class TestTheScreenBounds:
     def test_a_block_that_is_not_an_object_is_refused(self, settings_of):
         with pytest.raises(ConfigError, match="must be a JSON object"):
             self.bounds(settings_of, [1920, 0, 1920, 1080])
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("input_delay", "fast"),
+        ("input_delay", -1),
+        ("type_delay", float("inf")),
+        ("commands", []),
+        ("aliases", {"[": "a"}),
+        ("imports", [1]),
+        ("ht_enabled", "false"),
+    ],
+)
+def test_invalid_mode_fields_identify_the_mode(settings_of, key, value):
+    with pytest.raises(ConfigError, match="root"):
+        settings_of({"modes": {"root": {"type": "vosk", "path": "m", key: value}}})
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("ht_min_tracking_confidence", 1.1),
+        ("ht_filter_min_cutoff", 0),
+        ("ht_filter_beta", -1),
+        ("ht_capture_fourcc", "RGB"),
+        ("ht_capture_fps", 0),
+        ("ht_custom_gestures", []),
+        ("ht_custom_gestures", {"blink": {"hold": None, "eyeBlinkLeft": {"min": 0.5}}}),
+        ("ht_custom_gestures", {"blink": {"eyeBlinkLeft": {"min": 0.8, "max": 0.2}}}),
+    ],
+)
+def test_invalid_tracking_settings_are_rejected_before_startup(settings_of, key, value):
+    with pytest.raises(ConfigError):
+        settings_of({**MINIMAL, "enable_head_tracking": True, "ht_model_path": "m", key: value})

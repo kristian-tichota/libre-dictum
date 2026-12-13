@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
+import symtable
 from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -16,10 +19,12 @@ from .input.dsl import (
     VerbToken,
     apply_aliases,
     check_hud_target,
+    has_placeholder,
     invalid_placeholders,
+    split_tokens,
     validate_response,
 )
-from .input.executor import DEFAULT_TYPE_DELAY
+from .input.executor import DEFAULT_TYPE_DELAY, SCRIPT_ARGUMENT_SEPARATOR, SCRIPT_PACKAGE
 from .input.keymap import untypeable
 from .layers import DEFAULT_CONFIRM_SECONDS, Layer, parse_layers, parse_names, parse_target
 from .pattern import CommandPattern
@@ -33,7 +38,7 @@ from .tracking.screenmap import TERMS, ScreenBounds, ScreenMap
 logger = logging.getLogger(__name__)
 
 CONFIG_FILE_NAME = "config.json"
-SCRIPT_DIR_NAME = "scripts"
+SCRIPT_DIR_NAME = SCRIPT_PACKAGE
 
 TEMPLATE_TYPE = "import"
 
@@ -559,12 +564,12 @@ def _read_document(path: Path, source: str) -> Document:
         raise ConfigError(
             f"Configuration file {str(path)!r} is missing; libre-dictum has nothing to do."
         ) from exc
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise ConfigError(f"Configuration file {str(path)!r} cannot be read: {exc}") from exc
 
     try:
         data = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
 
     if not isinstance(data, dict):
@@ -704,6 +709,9 @@ def resolve_imports(raw_modes: dict[str, dict[str, Any]]) -> dict[str, ResolvedM
             raise ConfigError(f"Import cycle between modes: {chain}")
 
         raw = deepcopy(raw_modes[name])
+        if not isinstance(raw, dict):
+            raise ConfigError(f"Mode {name!r} must be a JSON object.")
+        _strings(raw.get("imports", []), f"Mode {name!r} imports")
         declared_by: dict[str, dict[str, str]] = {}
         _record_declarations(raw, declared_by, by=name)
 
@@ -723,9 +731,29 @@ def resolve_imports(raw_modes: dict[str, dict[str, Any]]) -> dict[str, ResolvedM
     return resolved
 
 
+def _strings(value: Any, where: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ConfigError(f"{where} must be a list of strings.")
+    return value
+
+
+def _number(value: Any, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ConfigError(f"{where} must be a finite number.")
+    return float(value)
+
+
+def _delay(value: Any, mode: str, key: str) -> float:
+    where = f"Mode {mode!r} {key!r}"
+    delay = _number(value, where)
+    if delay < 0:
+        raise ConfigError(f"{where} must be nonnegative.")
+    return delay
+
+
 def _require(raw: dict[str, Any], key: str, mode_name: str, what: str) -> Any:
     value = raw.get(key)
-    if not value:
+    if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"Mode {mode_name!r} is of type {raw.get('type')!r} but {what}.")
     return value
 
@@ -734,7 +762,11 @@ def _icon(raw: dict[str, Any], mode_name: str) -> tuple[int, int, int] | None:
     icon = raw.get("icon")
     if icon is None:
         return None
-    if len(icon) != 3 or not all(isinstance(x, int) and 0 <= x <= 255 for x in icon):
+    if (
+        not isinstance(icon, list)
+        or len(icon) != 3
+        or not all(type(x) is int and 0 <= x <= 255 for x in icon)
+    ):
         raise ConfigError(
             f"Icon of mode {mode_name!r} must be three integers between 0 and 255, got {icon!r}."
         )
@@ -754,6 +786,10 @@ def _commands(
 ) -> tuple[Command, ...]:
     commands = []
     for template, response in raw.get("commands", {}).items():
+        if not isinstance(response, str):
+            raise ConfigError(
+                f"Mode {mode_name!r} command {template!r} requires a response string."
+            )
         pattern = CommandPattern.compile(template)
         if kind is ModeKind.VOSK:
             if pattern.has_rest:
@@ -814,6 +850,9 @@ def _edge_bindings(
                 f"{', '.join(sorted(unknown))}, which mean nothing. It has 'press' and "
                 "'release' and no other edge."
             )
+        for edge, response in entry.items():
+            if response is not None and not isinstance(response, str):
+                raise ConfigError(f"Mode {mode_name!r} {section}.{name}.{edge} requires a string.")
         bindings[name] = EdgeBinding(press=entry.get("press"), release=entry.get("release"))
     return bindings
 
@@ -993,7 +1032,7 @@ def _gesture_hold(raw: dict[str, Any], data: dict[str, Any], mode_name: str) -> 
     value = raw.get("ht_gesture_hold_seconds", data.get("ht_gesture_hold_seconds"))
     if value is None:
         return None
-    seconds = float(value)
+    seconds = _number(value, f"Mode {mode_name!r} 'ht_gesture_hold_seconds'")
     if seconds < 0:
         raise ConfigError(
             f"Mode {mode_name!r} has 'ht_gesture_hold_seconds' of {seconds:g}; it cannot be "
@@ -1007,7 +1046,7 @@ def _transcribe_timeout(raw: dict[str, Any], mode_name: str) -> float | None:
     value = raw.get("transcribe_timeout")
     if value is None:
         return None
-    seconds = float(value)
+    seconds = _number(value, f"Mode {mode_name!r} 'transcribe_timeout'")
     if seconds <= 0:
         raise ConfigError(
             f"Mode {mode_name!r} has 'transcribe_timeout' of {seconds:g}; it must be positive, "
@@ -1050,6 +1089,19 @@ def _build_mode(
     name: str, resolved: ResolvedMode, data: dict[str, Any], sources: Mapping[str, str]
 ) -> ModeSettings:
     raw = resolved.raw
+    for key in (*_PROVENANCE_SECTIONS, "aliases"):
+        if key in raw and not isinstance(raw[key], dict):
+            raise ConfigError(f"Mode {name!r} {key!r} must be a JSON object.")
+    for key in ("enter_command", "exit_command", "timeout_command"):
+        if raw.get(key) is not None and not isinstance(raw[key], str):
+            raise ConfigError(f"Mode {name!r} {key!r} requires a response string.")
+    for pattern, replacement in raw.get("aliases", {}).items():
+        if not isinstance(replacement, str):
+            raise ConfigError(f"Mode {name!r} alias {pattern!r} requires a replacement string.")
+        try:
+            re.sub(pattern, replacement, "")
+        except (re.error, IndexError) as exc:
+            raise ConfigError(f"Mode {name!r} alias {pattern!r} is invalid. {exc}") from exc
     try:
         kind = ModeKind(raw["type"])
     except ValueError as exc:
@@ -1058,6 +1110,9 @@ def _build_mode(
             f"expected one of {', '.join(k.value for k in ModeKind)} or {TEMPLATE_TYPE!r}."
         ) from exc
 
+    for key in ("ht_enabled", "ht_invert_x", "ht_invert_y"):
+        if key in raw and not isinstance(raw[key], bool):
+            raise ConfigError(f"Mode {name!r} {key!r} must be a boolean.")
     _check_head_tracking_keys(raw, f"Mode {name!r}", _MODE_HT_KEYS)
 
     vosk = transformer = None
@@ -1084,15 +1139,18 @@ def _build_mode(
         kind=kind,
         commands=_commands(raw, name, kind, _origins(resolved, "commands", sources)),
         aliases=dict(raw.get("aliases", {})),
-        banned_strings=frozenset(spoken_phrase(s) for s in raw.get("banned_strings", [])),
+        banned_strings=frozenset(
+            spoken_phrase(s)
+            for s in _strings(raw.get("banned_strings", []), f"Mode {name!r} banned_strings")
+        ),
         gestures=_edge_bindings(raw, name, section="gestures", what="gesture"),
         gesture_origins=_origins(resolved, "gestures", sources),
         pedals=_edge_bindings(raw, name, section="pedals", what="pedal"),
         pedal_origins=_origins(resolved, "pedals", sources),
         source=sources.get(name, CONFIG_FILE_NAME),
         icon=_icon(raw, name),
-        input_delay=float(raw.get("input_delay", 0.01)),
-        type_delay=float(raw.get("type_delay", DEFAULT_TYPE_DELAY)),
+        input_delay=_delay(raw.get("input_delay", 0.01), name, "input_delay"),
+        type_delay=_delay(raw.get("type_delay", DEFAULT_TYPE_DELAY), name, "type_delay"),
         enter_command=raw.get("enter_command"),
         exit_command=raw.get("exit_command"),
         timeout_command=raw.get("timeout_command"),
@@ -1194,34 +1252,61 @@ def _check_navigate(overlay: OverlaySettings) -> None:
         )
 
 
+def _confidence(value: Any, key: str) -> float:
+    number = _number(value, key)
+    if not 0 <= number <= 1:
+        raise ConfigError(f"{key!r} must be between 0 and 1.")
+    return number
+
+
 def _build_head_tracking(data: dict[str, Any]) -> HeadTrackingSettings | None:
     if not data.get("enable_head_tracking", False):
         return None
 
     model_path = data.get("ht_model_path")
-    if not model_path:
+    if not isinstance(model_path, str) or not model_path.strip():
         raise ConfigError(
             "'enable_head_tracking' is on but 'ht_model_path' is not set; it must point at "
             "mediapipe's face_landmarker.task."
         )
 
+    fourcc = data.get("ht_capture_fourcc", "MJPG")
+    if fourcc is not None and (
+        not isinstance(fourcc, str) or len(fourcc) != 4 or not fourcc.isascii()
+    ):
+        raise ConfigError("'ht_capture_fourcc' requires four ASCII characters or null.")
+    for key in ("ht_capture_width", "ht_capture_height", "ht_capture_fps"):
+        value = data.get(key)
+        if value is not None and (type(value) is not int or value < 1):
+            raise ConfigError(f"{key!r} requires a positive integer or null.")
+    cutoff = _number(data.get("ht_filter_min_cutoff", 1.0), "ht_filter_min_cutoff")
+    beta = _number(data.get("ht_filter_beta", 0.05), "ht_filter_beta")
+    if cutoff <= 0 or beta < 0:
+        raise ConfigError(
+            "'ht_filter_min_cutoff' must be positive and 'ht_filter_beta' nonnegative."
+        )
+
     return HeadTrackingSettings(
         model_path=model_path,
         camera=_camera(data),
-        min_detection_confidence=float(data.get("ht_min_detection_confidence", 0.5)),
-        min_tracking_confidence=float(data.get("ht_min_tracking_confidence", 0.5)),
-        offset_x=float(data.get("ht_offset_x", 0.0)),
-        offset_y=float(data.get("ht_offset_y", 0.0)),
-        filter_min_cutoff=float(data.get("ht_filter_min_cutoff", 1.0)),
-        filter_beta=float(data.get("ht_filter_beta", 0.05)),
+        min_detection_confidence=_confidence(
+            data.get("ht_min_detection_confidence", 0.5), "ht_min_detection_confidence"
+        ),
+        min_tracking_confidence=_confidence(
+            data.get("ht_min_tracking_confidence", 0.5), "ht_min_tracking_confidence"
+        ),
+        offset_x=_number(data.get("ht_offset_x", 0.0), "ht_offset_x"),
+        offset_y=_number(data.get("ht_offset_y", 0.0), "ht_offset_y"),
+        filter_min_cutoff=cutoff,
+        filter_beta=beta,
         auto_recenter_seconds=_auto_recenter(data),
         gesture_definitions=data.get("ht_custom_gestures", deepcopy(DEFAULT_GESTURE_DEFINITIONS)),
         face_baseline=face_baseline(data),
         screen=screen_calibration(data),
         placement=screen_bounds(data),
-        debug_gestures=tuple(data.get("ht_debug_gestures", ())),
+        debug_gestures=tuple(_strings(data.get("ht_debug_gestures", []), "ht_debug_gestures")),
         capture=CaptureSettings(
-            fourcc=data.get("ht_capture_fourcc", "MJPG"),
+            fourcc=fourcc,
             width=data.get("ht_capture_width", 1920),
             height=data.get("ht_capture_height", 1080),
             fps=data.get("ht_capture_fps", 60),
@@ -1236,20 +1321,20 @@ def _build_hand_tracking(data: dict[str, Any]) -> HandTrackingSettings | None:
         return None
 
     model_path = data.get("ht_hand_model_path")
-    if not model_path:
+    if not isinstance(model_path, str) or not model_path.strip():
         raise ConfigError(
             "'ht_hand_enabled' is on but 'ht_hand_model_path' is not set; it must point at "
             "mediapipe's hand_landmarker.task, which is a different file from the face one."
         )
 
-    stride = int(data.get("ht_hand_stride", 4))
-    if stride < 1:
+    stride = data.get("ht_hand_stride", 4)
+    if type(stride) is not int or stride < 1:
         raise ConfigError(
             f"'ht_hand_stride' is {stride}; it is how many frames apart the hand model runs, "
             "so 1 (every frame) is the smallest that means anything."
         )
-    max_hands = int(data.get("ht_hand_max_hands", 2))
-    if max_hands < 1:
+    max_hands = data.get("ht_hand_max_hands", 2)
+    if type(max_hands) is not int or max_hands < 1:
         raise ConfigError(
             f"'ht_hand_max_hands' is {max_hands}; tracking no hands is what "
             "'ht_hand_enabled': false is for."
@@ -1259,9 +1344,15 @@ def _build_hand_tracking(data: dict[str, Any]) -> HandTrackingSettings | None:
         model_path=model_path,
         max_hands=max_hands,
         stride=stride,
-        min_detection_confidence=float(data.get("ht_hand_min_detection_confidence", 0.5)),
-        min_presence_confidence=float(data.get("ht_hand_min_presence_confidence", 0.5)),
-        min_tracking_confidence=float(data.get("ht_hand_min_tracking_confidence", 0.5)),
+        min_detection_confidence=_confidence(
+            data.get("ht_hand_min_detection_confidence", 0.5), "ht_hand_min_detection_confidence"
+        ),
+        min_presence_confidence=_confidence(
+            data.get("ht_hand_min_presence_confidence", 0.5), "ht_hand_min_presence_confidence"
+        ),
+        min_tracking_confidence=_confidence(
+            data.get("ht_hand_min_tracking_confidence", 0.5), "ht_hand_min_tracking_confidence"
+        ),
         calibration=hand_calibration(data),
     )
 
@@ -1288,6 +1379,8 @@ def hand_calibration(data: dict[str, Any]) -> Calibration:
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"'ht_hand_calibration' takes numbers: {exc}") from exc
 
+    for key in block:
+        _number(block[key], f"ht_hand_calibration.{key}")
     problems = calibration.problems()
     if problems:
         raise ConfigError("'ht_hand_calibration' will not work: " + "; ".join(problems) + ".")
@@ -1634,19 +1727,21 @@ _GESTURE_LIMITS = frozenset({"min", "max", "release"})
 
 def _check_gesture_definitions(definitions: Mapping[str, Any]) -> None:
     """Reject a gesture whose shape would break on the camera thread."""
+    if not isinstance(definitions, Mapping):
+        raise ConfigError("'ht_custom_gestures' must be a JSON object.")
     for name, features in definitions.items():
         if not isinstance(features, Mapping):
             raise ConfigError(
                 f"Gesture {name!r} in 'ht_custom_gestures' is {type(features).__name__}, not an "
                 "object of feature names."
             )
-        hold = features.get(GESTURE_HOLD_KEY)
-        if hold is not None and (isinstance(hold, bool) or not isinstance(hold, (int, float))):
+        hold = features.get(GESTURE_HOLD_KEY, 0)
+        if isinstance(hold, bool) or not isinstance(hold, (int, float)) or not math.isfinite(hold):
             raise ConfigError(
                 f"Gesture {name!r} has a {GESTURE_HOLD_KEY!r} of {hold!r}. It is a dwell time in "
                 "milliseconds, so it has to be a number."
             )
-        if isinstance(hold, (int, float)) and hold < 0:
+        if hold < 0:
             raise ConfigError(
                 f"Gesture {name!r} has a {GESTURE_HOLD_KEY!r} of {hold}; it cannot be negative."
             )
@@ -1756,6 +1851,10 @@ def _check_gesture_limits(gesture: str, feature: str, limits: Any) -> None:
     for key, value in limits.items():
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ConfigError(f"{where} has a {key!r} of {value!r}; it has to be a number.")
+        if not 0 <= value <= 1:
+            raise ConfigError(f"{where} {key!r} must be between 0 and 1.")
+    if limits.get("min", 0) > limits.get("max", 1):
+        raise ConfigError(f"{where} has a minimum above its maximum.")
 
 
 def _check_gestures(
@@ -1888,18 +1987,15 @@ def _check_sleep(argument: str, *, where: str, verb: str) -> None:
         raise ConfigError(f"{where} has {verb}({argument}): {exc}.") from exc
 
 
-def _check_responses(settings: AppSettings) -> None:
-    """Reject every response that could never run, before a single model is loaded."""
+def _responses(settings: AppSettings) -> Iterator[tuple[str, str]]:
     locking = set(settings.lock_templates())
     for name, mode in settings.layer_modes.items():
         checked = mode.kind is not ModeKind.IMPORT or name in locking
         for label, response in mode.labelled_responses(commands=checked):
-            _check_response(
-                apply_aliases(response, mode.aliases), settings, where=f"{label} of mode {name!r}"
-            )
+            yield f"{label} of mode {name!r}", apply_aliases(response, mode.aliases)
     if settings.control is not None:
         for name, response in settings.control.commands.items():
-            _check_response(response, settings, where=f"Control command {name!r}")
+            yield f"Control command {name!r}", response
 
 
 def _check_response(expanded: str, settings: AppSettings, *, where: str) -> None:
@@ -1935,12 +2031,32 @@ def parse_settings(
     data: dict[str, Any], config_dir: Path, sources: Mapping[str, str] | None = None
 ) -> AppSettings:
     """Turn parsed JSON into validated settings, or raise ConfigError."""
+    try:
+        return _parse_settings(data, config_dir, sources)
+    except (TypeError, ValueError, AttributeError, OverflowError, RecursionError) as exc:
+        raise ConfigError(f"Invalid configuration value. {exc}") from exc
+
+
+def _parse_settings(
+    data: dict[str, Any], config_dir: Path, sources: Mapping[str, str] | None
+) -> AppSettings:
     if not isinstance(data, dict):
         raise ConfigError("The configuration must be a JSON object.")
 
     raw_modes = data.get("modes", {})
     if not isinstance(raw_modes, dict):
         raise ConfigError("'modes' must be a JSON object mapping mode name to mode.")
+
+    for key in (
+        "enable_head_tracking",
+        "ht_hand_enabled",
+        "enable_pedals",
+        "enable_control",
+        "enable_systray",
+        "sleep_unless_locked",
+    ):
+        if key in data and not isinstance(data[key], bool):
+            raise ConfigError(f"{key!r} must be a boolean.")
 
     _check_head_tracking_keys(data, "Configuration", _GLOBAL_HT_KEYS | _MODE_HT_KEYS)
 
@@ -1986,7 +2102,8 @@ def parse_settings(
     _check_absolute_modes(settings)
     if settings.pedal is not None:
         _check_pedals(settings.layer_modes, settings.pedal)
-    _check_responses(settings)
+    for where, response in _responses(settings):
+        _check_response(response, settings, where=where)
     _check_sleep_unless_locked(settings)
     return settings
 
@@ -2052,7 +2169,38 @@ def _resolve_hand_model(
     )
 
 
+def _check_scripts(settings: AppSettings) -> None:
+    """Check literal script targets without executing their modules."""
+    checked: set[str] = set()
+    for where, response in _responses(settings):
+        if "script(" not in response:
+            continue
+        for token in split_tokens(response):
+            if not token.startswith("script(") or not token.endswith(")"):
+                continue
+            name = token[7:-1].partition(SCRIPT_ARGUMENT_SEPARATOR)[0]
+            if name in checked or has_placeholder(name):
+                continue
+            parts = name.split(".")
+            if not all(part.isidentifier() for part in parts):
+                raise ConfigError(f"{where} has an invalid script name {name!r}.")
+            path = settings.script_dir.joinpath(*parts)
+            path = path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
+            try:
+                table = symtable.symtable(path.read_text(encoding="utf-8"), str(path), "exec")
+            except (OSError, UnicodeError, SyntaxError) as exc:
+                raise ConfigError(f"{where} cannot load script {name!r}. {exc}") from exc
+            if not any(
+                symbol.get_name() == "script" and (symbol.is_assigned() or symbol.is_imported())
+                for symbol in table.get_symbols()
+            ):
+                raise ConfigError(f"{where} requires a script function in {path}.")
+            checked.add(name)
+
+
 def load_settings(config_dir: Path) -> AppSettings:
     """Read and validate <config_dir>/config.json and every file it includes."""
     data, sources = merge_documents(read_documents(config_dir))
-    return resolve_model_paths(parse_settings(data, config_dir, sources))
+    settings = parse_settings(data, config_dir, sources)
+    _check_scripts(settings)
+    return resolve_model_paths(settings)

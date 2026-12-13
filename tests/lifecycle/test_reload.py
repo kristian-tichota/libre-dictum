@@ -241,3 +241,12 @@ def test_reload_replaces_a_failed_worker_with_unchanged_settings(session):
     assert original.stopped
     assert session.streams["root mode"].enabled
     assert session.manager.failed_modes() == {}
+
+
+@pytest.mark.parametrize("mode", ["invalid", {"icon": 5}, {"input_delay": "fast"}])
+def test_invalid_mode_values_preserve_the_session(session, mode):
+    original = session.manager.settings
+    session.next_config = {"modes": {"root": mode}}
+    assert not session.manager.reload()
+    assert session.manager.settings is original
+    assert session.streams["root mode"].enabled
