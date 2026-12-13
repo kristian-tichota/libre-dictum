@@ -202,7 +202,7 @@ Feature: Hand shapes as gesture conditions
       Then "handThumbPointingUp" is above "handPointingUp"
 
     Scenario: A thumb of no length points nowhere
-      When a hand is scored collapsed to a single point
+      When only the thumb collapses to a single point
       Then every thumb direction is 0.0
 
   Rule: One hand up means the other hand is answered, not absent
@@ -285,10 +285,16 @@ Feature: Hand shapes as gesture conditions
       Then the gesture "both_open" fires
       And the gesture "right_open" does not fire
 
-  Rule: Left and right are the user's, not the frame's
+  Rule: Hand labels identify physical hands
 
-    An unmirrored webcam sees a raised right hand on the left of the frame. A configuration author
-    means the physical right hand, and exactly one constant resolves that.
+    Scenario: A hand crosses the face
+      Given an uncertain side label conflicts with the face position
+      When the next observation confirms the label at the same palm
+      Then commands for that side can start
+
+    Scenario: A detector reports the same palm twice on one side
+      When both detections overlap
+      Then only one hand is present
 
     Scenario: A finger travelling toward the frame's left edge points to the user's right
       When a hand is scored with the index finger pointing toward the frame's left edge

@@ -46,6 +46,7 @@ def encode(frame: Frame) -> str:
         payload["h"] = [
             {
                 "s": hand.side,
+                "c": round(hand.confidence, _PLACES),
                 "p": [round(axis, _PLACES) for point in hand.landmarks for axis in point],
             }
             for hand in frame.hands
@@ -68,7 +69,11 @@ def decode(line: str) -> Frame:
         points: list[Point] = [
             (flat[base], flat[base + 1], flat[base + 2]) for base in range(0, len(flat) - 2, 3)
         ]
-        hands.append(Hand(landmarks=points, side=str(entry.get("s", ""))))
+        hands.append(
+            Hand(
+                landmarks=points, side=str(entry.get("s", "")), confidence=float(entry.get("c", 1))
+            )
+        )
     return Frame(
         at=float(payload["t"]),
         hands=tuple(hands),

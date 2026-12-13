@@ -190,6 +190,7 @@ def hands_from(result) -> list[Hand]:  # noqa: ANN001 - mediapipe result type
             Hand(
                 landmarks=[(point.x, point.y, point.z) for point in landmarks],
                 side=user_side(label),
+                confidence=getattr(labels[0], "score", 1.0) if labels else 0.0,
             )
         )
     return hands
@@ -367,12 +368,14 @@ class FaceRotationTracker:
                     timestamp_ms = max(int(time.monotonic() * 1000), last_timestamp_ms + 1)
                     last_timestamp_ms = timestamp_ms
 
-                    if hands is not None and not self._read_hands(hands, mp_image, timestamp_ms):
+                    result = landmarker.detect_for_video(mp_image, timestamp_ms)
+                    if hands is not None and not self._read_hands(
+                        hands, mp_image, timestamp_ms, result.face_landmarks
+                    ):
                         hands.close()
                         hands = None
                     self._frames_seen += 1
 
-                    result = landmarker.detect_for_video(mp_image, timestamp_ms)
                     if not self._stop.is_set():
                         self._handle_result(result)
                     last_frame = time.monotonic()
@@ -397,8 +400,7 @@ class FaceRotationTracker:
             )
             return None
 
-    def _read_hands(self, landmarker, image, timestamp_ms: int) -> bool:  # noqa: ANN001
-        """Score the hands in one frame, on the strided frames."""
+    def _read_hands(self, landmarker, image, timestamp_ms: int, faces=()) -> bool:
         settings = self.settings.hands
         self._fresh_hands = settings is not None and self._frames_seen % settings.stride == 0
         if settings is None or not self._fresh_hands:
@@ -406,7 +408,9 @@ class FaceRotationTracker:
 
         try:
             result = landmarker.detect_for_video(image, timestamp_ms)
-            ordered = self._primary.order(hands_from(result))
+            xs = [point.x for point in faces[0]] if faces else []
+            bounds = (min(xs), max(xs)) if xs else None
+            ordered = self._primary.order(hands_from(result), face=bounds)
             self._hand_scores = hand_scores(ordered, calibration=settings.calibration)
             self._hands = ordered
         except BaseException as exc:  # noqa: BLE001 - a dead hand model is not fatal

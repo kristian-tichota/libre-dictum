@@ -139,10 +139,12 @@ class TestResuming:
 
 class TestTheRecordingFormat:
     def test_a_frame_survives_the_round_trip(self):
-        frame = Frame(at=1.25, hands=(hand(side="left"),), label="left_fist", take=3)
+        detected = Hand(hand().landmarks, side="left", confidence=0.67)
+        frame = Frame(at=1.25, hands=(detected,), label="left_fist", take=3)
         restored = decode(encode(frame))
         assert (restored.at, restored.label, restored.take) == (1.25, "left_fist", 3)
         assert restored.hands[0].side == "left"
+        assert restored.hands[0].confidence == pytest.approx(0.67)
         assert len(restored.hands[0].landmarks) == 21
 
     def test_landmarks_survive_to_three_decimals(self):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 from ..meters import HandReading
 
@@ -132,10 +132,9 @@ HAND_FEATURES: tuple[str, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class Hand:
-    """One detected hand: its 21 landmarks, and which of the user's hands it is."""
-
     landmarks: Sequence[Point]
     side: str = ""
+    confidence: float = 1.0
 
     @property
     def known_side(self) -> str:
@@ -144,19 +143,65 @@ class Hand:
         return lowered if lowered in ("left", "right") else ""
 
     def valid(self) -> bool:
-        """Whether there are enough landmarks to score."""
-        return len(self.landmarks) >= 21
+        return (
+            len(self.landmarks) >= 21
+            and _palm_span(self) > 0
+            and math.isfinite(self.confidence)
+            and all(math.isfinite(axis) for point in self.landmarks for axis in point)
+        )
+
+    @property
+    def palm(self) -> tuple[float, float]:
+        wrist, knuckle = self.landmarks[WRIST], self.landmarks[MIDDLE_MCP]
+        return (wrist[0] + knuckle[0]) / 2, (wrist[1] + knuckle[1]) / 2
+
+    def conflicts_with(self, face: tuple[float, float] | None) -> bool:
+        if face is None:
+            return False
+        low, high = face
+        x = self.palm[0]
+        if _IMAGE_IS_MIRRORED:
+            x = low + high - x
+        return (self.known_side == "left" and x < low) or (self.known_side == "right" and x > high)
+
+
+def _distinct(hands: Sequence[Hand], face: tuple[float, float] | None) -> list[Hand]:
+    usable = [hand for hand in hands if hand.valid()]
+    if len(usable) < 2:
+        return usable
+    result: list[Hand] = []
+    seen: dict[str, Hand] = {}
+    for hand in sorted(
+        usable, key=lambda h: (h.conflicts_with(face), -h.confidence, -_palm_span(h))
+    ):
+        side = hand.known_side
+        if side and side in seen:
+            other = seen[side]
+            if math.dist(hand.palm, other.palm) < max(_palm_span(hand), _palm_span(other)):
+                continue
+            hand = replace(hand, side="")
+        else:
+            seen[side] = hand
+        result.append(hand)
+    return result
 
 
 class PrimaryHand:
-    """Which hand the unprefixed scores describe, kept the same one from frame to frame."""
+    _previous: Hand | None
+    _side: str
 
     def __init__(self) -> None:
-        self._side = ""
+        self.reset()
 
-    def order(self, hands: Sequence[Hand]) -> list[Hand]:
-        """The usable hands, primary first."""
-        usable = [hand for hand in hands if hand.valid()]
+    def order(
+        self, hands: Sequence[Hand], *, face: tuple[float, float] | None = None
+    ) -> list[Hand]:
+        usable = _distinct(hands, face)
+        if len(usable) == 1:
+            usable[0] = self._identify(usable[0], face)
+        else:
+            self._previous = None
+            self._confirmed = False
         if not usable:
             return usable
 
@@ -165,9 +210,28 @@ class PrimaryHand:
         self._side = primary.known_side
         return [primary, *(hand for hand in usable if hand is not primary)]
 
+    def _identify(self, hand: Hand, face: tuple[float, float] | None) -> Hand:
+        previous, confirmed = self._previous, self._confirmed
+        self._previous = hand
+        self._confirmed = False
+        if not hand.known_side:
+            return hand
+        if previous is not None and math.dist(previous.palm, hand.palm) < _palm_span(hand):
+            if hand.known_side == previous.known_side:
+                self._confirmed = True
+                return hand
+            if confirmed:
+                return replace(hand, side=previous.known_side)
+        if hand.confidence < 0.6 or (
+            hand.conflicts_with(face) and (hand.confidence < 0.8 or hand.landmarks[WRIST][1] > 1)
+        ):
+            return replace(hand, side="")
+        return hand
+
     def reset(self) -> None:
-        """Forget which hand was primary; the next frame chooses afresh."""
         self._side = ""
+        self._previous = None
+        self._confirmed = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,9 +400,8 @@ def _short(name: str) -> str:
 
 
 def _palm_span(hand: Hand) -> float:
-    """Wrist to middle knuckle: the hand's own yardstick, and how it is sorted by size."""
     points = hand.landmarks
-    return _distance(points[WRIST], points[MIDDLE_MCP]) if hand.valid() else 0.0
+    return _distance(points[WRIST], points[MIDDLE_MCP])
 
 
 def _extension(points: Sequence[Point], chain: tuple[int, int, int, int]) -> float:

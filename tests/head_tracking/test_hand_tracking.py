@@ -13,10 +13,10 @@ from libre_dictum.settings import (  # noqa: E402
 )
 from libre_dictum.tracking import tracker as tracker_module  # noqa: E402
 from libre_dictum.tracking.gestures import NO_FLOOR, HoldFloor  # noqa: E402
-from libre_dictum.tracking.hands import Calibration, Hand  # noqa: E402
+from libre_dictum.tracking.hands import Calibration  # noqa: E402
 from libre_dictum.tracking.tracker import FaceRotationTracker, hands_from  # noqa: E402
 
-from .test_hands import FOLDED, hand  # noqa: E402
+from .test_hands import FOLDED, hand, moved  # noqa: E402
 
 
 class Landmark:
@@ -158,6 +158,25 @@ class TestHandednessComesFromOnePlace:
 
     def test_no_hands_is_no_hands(self):
         assert hands_from(HandResult()) == []
+
+    @pytest.mark.parametrize(
+        ("confidence", "face_x", "first"), [(0.7, 0.3, False), (0.95, 0.3, True), (0.7, 0.7, True)]
+    )
+    def test_face_position_can_defer_an_uncertain_crossed_hand(self, confidence, face_x, first):
+        events = []
+        subject = tracker(
+            gestures={"fist": {"rightHandFist": {"min": 0.6}}},
+            hands=True,
+            stride=1,
+            events=events,
+        )
+        result = HandResult([FIST])
+        result.handedness[0][0].score = confidence
+        faces = [[Landmark((face_x + dx, 0.4, 0)) for dx in (-0.1, 0.1)]]
+        for i in range(2):
+            subject._read_hands(FakeLandmarker(result), object(), i, faces)
+            subject._handle_result(FaceResult())
+            assert pressed(events) == (["fist"] if first or i else [])
 
 
 class TestTheStride:
@@ -664,7 +683,7 @@ class TestThePrimaryHandIsStable:
         subject._frames_seen += 1
         subject._read_hands(FakeLandmarker(raises=RuntimeError("boom")), object(), 1)
 
-        assert subject._primary.order([Hand(landmarks=[(0.0, 0.0, 0.0)] * 21, side="left")])
+        assert subject._primary.order([moved(FIST, scale=0.5), OPEN])[0] == OPEN
 
 
 class TestBothEdgesReachTheCallback:

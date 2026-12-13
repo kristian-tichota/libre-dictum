@@ -236,7 +236,9 @@ class TestThumbDirection:
         assert by_angle[-1] == pytest.approx(0.0)
 
     def test_a_thumb_of_no_length_points_nowhere(self):
-        reported = scores([Hand(landmarks=[(0.5, 0.5, 0.0)] * 21, side="right")])
+        points = list(hand().landmarks)
+        points[2:5] = [points[1]] * 3
+        reported = scores([Hand(landmarks=points, side="right")])
 
         assert reported["handThumbPointingUp"] == 0.0
         assert reported["handThumbPointingLeft"] == 0.0
@@ -394,9 +396,16 @@ class TestNoHand:
 
 
 class TestDegenerate:
-    def test_a_collapsed_hand_scores_without_raising(self):
-        reported = scores([Hand(landmarks=[(0.5, 0.5, 0.0)] * 21, side="right")])
-        assert all(0.0 <= score <= 1.0 for score in reported.values())
+    def test_a_collapsed_hand_cannot_trigger_a_fist(self):
+        collapsed = Hand(landmarks=[(0.5, 0.5, 0.0)] * 21, side="right")
+        assert scores([collapsed]) == {}
+        assert ratios(collapsed) is None
+
+    def test_a_nonfinite_finger_does_not_hide_the_other_hand(self):
+        points = list(hand().landmarks)
+        points[8] = (math.nan, 0.5, 0.0)
+        other = hand(side="left")
+        assert scores([Hand(points, "right"), other]) == scores([other])
 
     def test_every_score_stays_inside_the_unit_range(self):
         for degrees in range(0, 121, 10):
@@ -500,7 +509,48 @@ class TestWhichHandIsTheUsers:
 
 
 class TestPrimaryHand:
-    """Which hand the unprefixed scores describe, and why it must not change by itself."""
+    def test_an_isolated_side_error_keeps_the_current_hand(self):
+        chooser = PrimaryHand()
+        right = hand()
+        wrong = moved(hand(side="left"), by=(0.02, 0))
+        observed = [right, right, wrong, right, right]
+        assert [chooser.order([h])[0].known_side for h in observed] == ["right"] * 5
+
+    def test_a_consistent_new_label_takes_effect_on_confirmation(self):
+        chooser = PrimaryHand()
+        for side in ("left", "left", "right"):
+            chooser.order([hand(side=side)])
+        assert chooser.order([hand()])[0].known_side == "right"
+
+    def test_a_distant_hand_is_new(self):
+        chooser = PrimaryHand()
+        chooser.order([hand()])
+        chooser.order([hand()])
+        new = moved(hand(side="left"), by=(0.35, 0))
+        assert chooser.order([new]) == [new]
+
+    def test_disappearance_clears_the_previous_side(self):
+        chooser = PrimaryHand()
+        chooser.order([hand()])
+        chooser.order([hand()])
+        chooser.order([])
+        assert chooser.order([hand(side="left")])[0].known_side == "left"
+
+    def test_a_duplicate_palm_cannot_trigger_a_two_hand_command(self):
+        smaller = moved(hand(), scale=0.95)
+        larger = hand(bend=FOLDED)
+        for pair in ([smaller, larger], [larger, smaller]):
+            ordered = PrimaryHand().order(pair)
+            assert ordered == [larger]
+            assert scores(ordered)["bothHandsPresent"] == 0
+
+    def test_separate_palms_with_matching_labels_do_not_overwrite_each_other(self):
+        right = moved(hand(bend=FOLDED), by=(-0.25, 0))
+        other = moved(hand(), by=(0.25, 0))
+        ordered = PrimaryHand().order([other, right], face=(0.4, 0.6))
+        assert scores(ordered)["bothHandsPresent"] == 1
+        assert scores(ordered)["rightHandFist"] > 0.8
+        assert scores(ordered)["leftHandOpen"] == 0
 
     def test_one_hand_is_the_primary(self):
         chooser = PrimaryHand()
@@ -583,9 +633,6 @@ class TestRatios:
 
     def test_a_dropped_hand_measures_nothing(self):
         assert ratios(Hand(landmarks=hand().landmarks[:8])) is None
-
-    def test_a_collapsed_hand_measures_without_raising(self):
-        assert ratios(Hand(landmarks=[(0.5, 0.5, 0.0)] * 21)) is not None
 
 
 class TestReport:
