@@ -232,7 +232,8 @@ class FaceRotationTracker:
 
         self._primary = PrimaryHand()
         self._hand_scores: dict[str, float] = {}
-        self._hands: tuple[HandReading, ...] = ()
+        self._hands: list[Hand] = []
+        self._fresh_hands = False
         self._frames_seen = 0
 
         self._retry_delays = tuple(retry_delays)
@@ -363,7 +364,8 @@ class FaceRotationTracker:
     def _read_hands(self, landmarker, image, timestamp_ms: int) -> bool:  # noqa: ANN001
         """Score the hands in one frame, on the strided frames."""
         settings = self.settings.hands
-        if settings is None or self._frames_seen % settings.stride != 0:
+        self._fresh_hands = settings is not None and self._frames_seen % settings.stride == 0
+        if settings is None or not self._fresh_hands:
             return True
 
         try:
@@ -371,14 +373,14 @@ class FaceRotationTracker:
         except BaseException as exc:  # noqa: BLE001 - a dead hand model is not fatal
             self.hand_failure = exc
             self._hand_scores = {}
-            self._hands = ()
+            self._hands = []
             self._primary.reset()
             logger.exception("Hand scores stopped; facial gestures and the pointer carry on")
             return False
 
         ordered = self._primary.order(hands_from(result))
         self._hand_scores = hand_scores(ordered, calibration=settings.calibration)
-        self._hands = hand_readings(ordered)
+        self._hands = ordered
         return True
 
     def _handle_result(self, result) -> None:  # noqa: ANN001 - mediapipe result type
@@ -415,7 +417,9 @@ class FaceRotationTracker:
         self._write_debug_line(scores)
         floor = self.hold_floor()
         now = time.monotonic()
-        fired, released = self.gestures.update(scores, now, floor.seconds)
+        fired, released = self.gestures.update(
+            scores, now, floor.seconds, fresh_hands=self._fresh_hands
+        )
         if self.gesture_callback is not None:
             for gesture in released:
                 logger.debug("Gesture released: %s", gesture)
@@ -456,7 +460,7 @@ class FaceRotationTracker:
         if now - self._last_meters < METER_INTERVAL_SECONDS:
             return
         self._last_meters = now
-        self.meter_callback(self.gestures.meters(scores), self._hands)
+        self.meter_callback(self.gestures.meters(scores), hand_readings(self._hands))
 
     def _write_debug_line(self, scores: dict[str, float]) -> None:
         """Rewrite one terminal line with live scores for the watched gestures."""

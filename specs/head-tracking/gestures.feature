@@ -249,8 +249,13 @@ Feature: Facial gestures as commands
       When "browOuterUpLeft" drops to 0.0
       Then the gesture "pucker" does not fire for another 300 milliseconds
 
-    Scenario: A gesture still dwelling suppresses nothing
-      # A gesture that has not fired has no effect on anything, which is what hold means
+    Scenario: Two overlapping holds of equal duration select one gesture
+      Given two gestures require the same hold
+      When the more specific gesture starts shortly after the first
+      And both complete their holds
+      Then only the more specific gesture fires
+
+    Scenario: A pending gesture does not delay an immediate gesture
       Given the gesture "pucker_surprise" has a "hold" of 300
       When "mouthPucker" reads 0.95 and "browOuterUpLeft" reads 0.5
       Then the gesture "pucker" fires
@@ -271,12 +276,14 @@ Feature: Facial gestures as commands
 
   Rule: A dwell time stops a gesture firing on the way into another
 
-    Every gesture matching this frame fires, with no mutual exclusion, so an expression on its
-    way to somewhere else sets off whatever it passes through. No real smile is symmetric: while
-    one ramps up there is a window where the left corner is past its threshold and the right has
-    not yet reached its own maximum, which is a lopsided smirk by any definition. `hold` closes
-    that window for the whole class, and it is milliseconds the conditions must hold
-    continuously.
+    Scenario: Brief fluctuations pause a hold
+      Given a gesture has started its hold
+      When a score briefly falls between activation and release
+      Then the hold resumes without counting the pause
+
+    Scenario: Cached hand scores cannot confirm a gesture
+      When a hand gesture completes its hold between hand samples
+      Then a fresh hand sample must confirm the gesture
 
     Scenario: Without a hold, a gesture fires the first frame its conditions meet
       Given the gesture "pucker" has no "hold"

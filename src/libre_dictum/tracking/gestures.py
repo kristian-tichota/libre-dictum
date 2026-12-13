@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..meters import Gate, GestureMeter, Reading
+from .hands import HAND_FEATURES
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +17,8 @@ GestureDefinition = Mapping[str, Any]
 HOLD_KEY = "hold"
 
 GATE_GRACE_SECONDS = 0.1
+MAX_PAUSE_SECONDS = 0.1
+OVERLAP_SECONDS = 0.12
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +139,23 @@ class FeatureCondition:
         )
 
 
+@dataclass(slots=True)
+class _Hold:
+    started: float
+    paused: float | None = None
+    lost: float = 0.0
+
+    def elapsed(self, now: float) -> float:
+        return (self.paused if self.paused is not None else now) - self.started - self.lost
+
+    def resume(self, now: float) -> None:
+        if self.paused is not None:
+            self.lost += now - self.paused
+            self.paused = None
+            if self.lost > MAX_PAUSE_SECONDS:
+                self.started, self.lost = now, 0.0
+
+
 class GestureRecognizer:
     """Tracks which gestures are active and reports the ones that just fired."""
 
@@ -148,6 +168,11 @@ class GestureRecognizer:
             )
             for name, features in definitions.items()
         }
+        self._uses_hands = {
+            name
+            for name, group in self.conditions.items()
+            if any(c.feature in HAND_FEATURES for c in group)
+        }
         self.holds: dict[str, float] = {
             name: float(features.get(HOLD_KEY, 0)) / 1000.0
             for name, features in definitions.items()
@@ -158,10 +183,10 @@ class GestureRecognizer:
         )
         self.active: set[str] = set()
         self.floor = 0.0
-        self._holding_since: dict[str, float] = {}
+        self._pending: dict[str, _Hold] = {}
 
     def update(
-        self, scores: Scores, now: float = 0.0, floor: float = 0.0
+        self, scores: Scores, now: float = 0.0, floor: float = 0.0, *, fresh_hands: bool = True
     ) -> tuple[list[str], list[str]]:
         """Feed one frame of scores; return the gestures that just fired and just released."""
         self.floor = floor
@@ -169,31 +194,53 @@ class GestureRecognizer:
         released: list[str] = []
         for name in self._order:
             conditions = self.conditions[name]
-            if self.active & self.suppressors[name]:
+            if not self.active.isdisjoint(self.suppressors[name]) or any(
+                c.feature not in scores for c in conditions
+            ):
                 self._release(name, released)
-                self._holding_since.pop(name, None)
-                continue
-
-            if any(condition.feature not in scores for condition in conditions):
-                self._release(name, released)
-                self._holding_since.pop(name, None)
+                self._pending.pop(name, None)
                 continue
 
             if name in self.active:
-                if any(c.released(scores.get(c.feature, 0.0)) for c in conditions):
+                if any(c.released(scores[c.feature]) for c in conditions):
                     self._release(name, released)
                 continue
 
-            if not all(c.holds(scores.get(c.feature, 0.0)) for c in conditions):
-                self._holding_since.pop(name, None)
+            pending = self._pending.get(name)
+            if not all(c.holds(scores[c.feature]) for c in conditions):
+                if pending is None:
+                    continue
+                if pending.paused is None:
+                    pending.paused = now
+                if pending.lost + (now - pending.paused) > MAX_PAUSE_SECONDS or any(
+                    c.released(scores[c.feature]) for c in conditions
+                ):
+                    del self._pending[name]
                 continue
 
-            since = self._holding_since.setdefault(name, now)
-            if now - since >= self.hold_of(name):
-                self._holding_since.pop(name, None)
-                self.active.add(name)
-                fired.append(name)
+            if not fresh_hands and name in self._uses_hands:
+                continue
+            if pending is None:
+                pending = self._pending[name] = _Hold(now)
+            pending.resume(now)
+            hold = self.hold_of(name)
+            if pending.elapsed(now) < hold or self._wait_for_overlap(name, pending, now, hold):
+                continue
+            del self._pending[name]
+            self.active.add(name)
+            fired.append(name)
         return fired, released
+
+    def _wait_for_overlap(self, name: str, pending: _Hold, now: float, hold: float) -> bool:
+        """Defer overlapping holds of equal duration until the more specific gesture resolves."""
+        if not hold or pending.elapsed(now) >= hold + OVERLAP_SECONDS:
+            return False
+        return any(
+            other in self._pending
+            and self.hold_of(other) == hold
+            and self._pending[other].elapsed(now) >= hold - OVERLAP_SECONDS
+            for other in self.suppressors[name]
+        )
 
     def hold_of(self, name: str) -> float:
         """Seconds the gesture holds before it fires, the floor included."""
@@ -204,12 +251,12 @@ class GestureRecognizer:
         waiting = [
             Gate(
                 name=name,
-                elapsed=now - since,
+                elapsed=pending.elapsed(now),
                 hold=self.hold_of(name),
                 readings=tuple(condition.reading(scores) for condition in self.conditions[name]),
             )
-            for name, since in self._holding_since.items()
-            if name in names and now - since >= GATE_GRACE_SECONDS
+            for name, pending in self._pending.items()
+            if name in names and pending.elapsed(now) >= GATE_GRACE_SECONDS
         ]
         return max(waiting, key=lambda gate: gate.progress, default=None)
 
@@ -222,7 +269,7 @@ class GestureRecognizer:
     def reset(self) -> None:
         """Forget which gestures are active, and any dwell in progress."""
         self.active.clear()
-        self._holding_since.clear()
+        self._pending.clear()
 
     def meters(self, scores: Scores) -> tuple[GestureMeter, ...]:
         """Every gesture's live reading, in the order the configuration declares them."""

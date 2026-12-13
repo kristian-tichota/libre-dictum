@@ -543,3 +543,53 @@ class TestImportingWithoutTheExtra:
 
         assert result.returncode != 0
         assert "ImportError" in result.stderr
+
+
+def test_a_brief_dip_pauses_a_hold_without_contributing_time():
+    recognizer = GestureRecognizer({"wink": {"hold": 200, **WINK["left_wink"]}})
+    wink = {"eyeBlinkLeft": 0.7, "eyeBlinkRight": 0.1}
+    recognizer.update(wink, 0)
+    recognizer.update({**wink, "eyeBlinkLeft": 0.5}, 0.16)
+    assert recognizer.update(wink, 0.22)[0] == []
+    assert recognizer.update(wink, 0.27)[0] == ["wink"]
+
+
+@pytest.mark.parametrize("score, duration", [(0.2, 0.05), (0.5, 0.15)])
+def test_release_or_prolonged_dip_cancels_the_hold(score, duration):
+    recognizer = GestureRecognizer({"wink": {"hold": 200, **WINK["left_wink"]}})
+    wink = {"eyeBlinkLeft": 0.7, "eyeBlinkRight": 0.1}
+    recognizer.update(wink, 0)
+    recognizer.update({**wink, "eyeBlinkLeft": score}, 0.15)
+    recognizer.update(wink, 0.15 + duration)
+    assert recognizer.update(wink, 0.25 + duration)[0] == []
+
+
+@pytest.mark.parametrize("second_stays", [True, False])
+def test_overlapping_holds_resolve_to_one_command(second_stays):
+    recognizer = GestureRecognizer(
+        {
+            "one": {"hold": 400, "handOpen": {"min": 0.9}},
+            "two": {"hold": 400, "handOpen": {"min": 0.9}, "bothHandsPresent": {"min": 0.5}},
+        }
+    )
+    one = {"handOpen": 1.0, "bothHandsPresent": 0.0}
+    two = {**one, "bothHandsPresent": 1.0}
+    recognizer.update(one, 0)
+    recognizer.update(two, 0.09)
+    assert recognizer.update(two, 0.41)[0] == []
+    assert recognizer.update(two if second_stays else one, 0.51)[0] == [
+        "two" if second_stays else "one"
+    ]
+
+
+def test_only_fresh_hand_scores_confirm_a_hand_gesture():
+    recognizer = GestureRecognizer(
+        {
+            "open": {"hold": 200, "handOpen": {"min": 0.9}},
+            "wink": {"hold": 200, "eyeBlinkLeft": {"min": 0.6}},
+        }
+    )
+    scores = {"handOpen": 1.0, "eyeBlinkLeft": 0.8}
+    recognizer.update(scores, 0)
+    assert recognizer.update(scores, 0.21, fresh_hands=False)[0] == ["wink"]
+    assert recognizer.update({"eyeBlinkLeft": 0.8}, 0.24)[0] == []
