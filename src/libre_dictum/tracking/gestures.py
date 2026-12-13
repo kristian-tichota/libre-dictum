@@ -19,6 +19,8 @@ HOLD_KEY = "hold"
 GATE_GRACE_SECONDS = 0.1
 MAX_PAUSE_SECONDS = 0.1
 OVERLAP_SECONDS = 0.12
+HAND_OVERLAP_SECONDS = 0.2
+HAND_TRANSITION_SECONDS = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,14 +114,20 @@ class FeatureCondition:
         return above_minimum and below_maximum
 
     def released(self, score: float) -> bool:
-        """Whether the score has fallen back far enough to re-arm the gesture."""
-        if self.minimum is not None and score <= self._release_value(self.minimum):
-            return True
-        return self.maximum is not None and score >= self._release_value(self.maximum)
-
-    def _release_value(self, threshold: float) -> float:
-        """Where the gesture re-arms; the activation threshold when none is configured."""
-        return self.release if self.release is not None else threshold
+        if self.minimum is not None and self.maximum is not None:
+            if self.release is not None:
+                if self.release < self.minimum:
+                    return score <= self.release or score > self.maximum
+                if self.release > self.maximum:
+                    return score >= self.release or score < self.minimum
+            return not self.holds(score)
+        if self.minimum is not None:
+            threshold = self.minimum if self.release is None else self.release
+            return score < 1.0 and score <= threshold
+        if self.maximum is not None:
+            threshold = self.maximum if self.release is None else self.release
+            return score > 0.0 and score >= threshold
+        return False
 
     def describe(self, score: float) -> str:
         requirements = []
@@ -173,6 +181,13 @@ class GestureRecognizer:
             for name, group in self.conditions.items()
             if any(c.feature in HAND_FEATURES for c in group)
         }
+        self._one_hand = {
+            name: side
+            for name in self._uses_hands
+            for side in ("Left", "Right")
+            if all(c.feature.startswith(side.lower() + "Hand") for c in self.conditions[name])
+        }
+        self._last_release: dict[str, tuple[str, float]] = {}
         self.holds: dict[str, float] = {
             name: float(features.get(HOLD_KEY, 0)) / 1000.0
             for name, features in definitions.items()
@@ -194,8 +209,15 @@ class GestureRecognizer:
         released: list[str] = []
         for name in self._order:
             conditions = self.conditions[name]
-            if not self.active.isdisjoint(self.suppressors[name]) or any(
-                c.feature not in scores for c in conditions
+            side = self._one_hand.get(name)
+            if (
+                not self.active.isdisjoint(self.suppressors[name])
+                or (
+                    side
+                    and scores.get("bothHandsPresent") == 0
+                    and scores.get("handIs" + side) == 0
+                )
+                or any(c.feature not in scores for c in conditions)
             ):
                 self._release(name, released)
                 self._pending.pop(name, None)
@@ -229,16 +251,30 @@ class GestureRecognizer:
             del self._pending[name]
             self.active.add(name)
             fired.append(name)
+        for name in released:
+            if side := self._one_hand.get(name):
+                self._last_release[side] = (name, now)
         return fired, released
 
     def _wait_for_overlap(self, name: str, pending: _Hold, now: float, hold: float) -> bool:
-        """Defer overlapping holds of equal duration until the more specific gesture resolves."""
-        if not hold or pending.elapsed(now) >= hold + OVERLAP_SECONDS:
+        """Check for a recent hand transition or a more specific gesture."""
+        if not hold:
+            return False
+        if (side := self._one_hand.get(name)) and (last := self._last_release.get(side)):
+            previous, at = last
+            if (
+                previous != name
+                and pending.started >= at
+                and now - at < hold + HAND_TRANSITION_SECONDS
+            ):
+                return True
+        overlap = HAND_OVERLAP_SECONDS if name in self._uses_hands else OVERLAP_SECONDS
+        if pending.elapsed(now) >= hold + overlap:
             return False
         return any(
             other in self._pending
             and self.hold_of(other) == hold
-            and self._pending[other].elapsed(now) >= hold - OVERLAP_SECONDS
+            and self._pending[other].elapsed(now) >= hold - overlap
             for other in self.suppressors[name]
         )
 
@@ -267,9 +303,9 @@ class GestureRecognizer:
             released.append(name)
 
     def reset(self) -> None:
-        """Forget which gestures are active, and any dwell in progress."""
         self.active.clear()
         self._pending.clear()
+        self._last_release.clear()
 
     def meters(self, scores: Scores) -> tuple[GestureMeter, ...]:
         """Every gesture's live reading, in the order the configuration declares them."""

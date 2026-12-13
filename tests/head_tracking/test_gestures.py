@@ -36,6 +36,29 @@ class TestFiring:
 
 
 class TestHysteresis:
+    @pytest.mark.parametrize(
+        ("feature", "limits", "held", "released"),
+        [
+            ("handPresent", {"min": 1.0}, 1.0, 0.0),
+            ("bothHandsPresent", {"max": 0.0}, 0.0, 1.0),
+            ("jawOpen", {"min": 0.3, "max": 0.7, "release": 0.2}, 0.6, 0.1),
+        ],
+    )
+    def test_constant_scores_do_not_repeat_a_command(self, feature, limits, held, released):
+        recognizer = GestureRecognizer({"held": {feature: limits}})
+        assert recognizer.update({feature: held}) == (["held"], [])
+        for _ in range(3):
+            assert recognizer.update({feature: held}) == ([], [])
+        assert recognizer.update({feature: released}) == ([], ["held"])
+
+    @pytest.mark.parametrize(("release", "drift"), [(0.2, 0.25), (0.8, 0.75)])
+    def test_a_window_keeps_its_release_margin(self, release, drift):
+        limits = {"min": 0.3, "max": 0.7, "release": release}
+        recognizer = GestureRecognizer({"partial": {"jawOpen": limits}})
+        assert recognizer.update({"jawOpen": 0.5})[0] == ["partial"]
+        assert recognizer.update({"jawOpen": drift}) == ([], [])
+        assert recognizer.update({"jawOpen": release}) == ([], ["partial"])
+
     def test_a_held_expression_fires_only_once(self):
         recognizer = GestureRecognizer(WINK)
         scores = {"eyeBlinkLeft": 0.7, "eyeBlinkRight": 0.1}
@@ -565,7 +588,8 @@ def test_release_or_prolonged_dip_cancels_the_hold(score, duration):
 
 
 @pytest.mark.parametrize("second_stays", [True, False])
-def test_overlapping_holds_resolve_to_one_command(second_stays):
+@pytest.mark.parametrize("delay", [0.09, 0.15])
+def test_overlapping_holds_resolve_to_one_command(second_stays, delay):
     recognizer = GestureRecognizer(
         {
             "one": {"hold": 400, "handOpen": {"min": 0.9}},
@@ -575,9 +599,9 @@ def test_overlapping_holds_resolve_to_one_command(second_stays):
     one = {"handOpen": 1.0, "bothHandsPresent": 0.0}
     two = {**one, "bothHandsPresent": 1.0}
     recognizer.update(one, 0)
-    recognizer.update(two, 0.09)
+    recognizer.update(two, delay)
     assert recognizer.update(two, 0.41)[0] == []
-    assert recognizer.update(two if second_stays else one, 0.51)[0] == [
+    assert recognizer.update(two if second_stays else one, 0.42 + delay)[0] == [
         "two" if second_stays else "one"
     ]
 
@@ -593,3 +617,33 @@ def test_only_fresh_hand_scores_confirm_a_hand_gesture():
     recognizer.update(scores, 0)
     assert recognizer.update(scores, 0.21, fresh_hands=False)[0] == ["wink"]
     assert recognizer.update({"eyeBlinkLeft": 0.8}, 0.24)[0] == []
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_opening_between_pinches_does_not_send_a_command(reverse):
+    shapes = {
+        "pinch": {"hold": 200, "leftHandPinchIndex": {"min": 0.85}},
+        "open": {"hold": 400, "leftHandOpen": {"min": 0.9}},
+        "other": {"hold": 400, "rightHandOpen": {"min": 0.9}},
+    }
+    recognizer = GestureRecognizer(dict(reversed(shapes.items())) if reverse else shapes)
+    pinch = {"leftHandPinchIndex": 0.95, "leftHandOpen": 0.5}
+    spread = {"leftHandPinchIndex": 0.1, "leftHandOpen": 1.0, "rightHandOpen": 1.0}
+    recognizer.update(pinch, 0)
+    assert recognizer.update(pinch, 0.21)[0] == ["pinch"]
+    assert recognizer.update(spread, 0.3) == ([], ["pinch"])
+    assert recognizer.update(spread, 0.72) == (["other"], [])
+    assert recognizer.update(pinch, 0.75) == ([], ["other"])
+    assert recognizer.update(pinch, 0.96)[0] == ["pinch"]
+    recognizer.update(spread, 1.0)
+    assert set(recognizer.update(spread, 1.51)[0]) == {"open", "other"}
+
+
+def test_repeated_pinches_have_no_extra_wait():
+    recognizer = GestureRecognizer({"pinch": {"hold": 200, "leftHandPinchIndex": {"min": 0.85}}})
+    pinch = {"leftHandPinchIndex": 0.95}
+    recognizer.update(pinch, 0.0)
+    assert recognizer.update(pinch, 0.21)[0] == ["pinch"]
+    recognizer.update({"leftHandPinchIndex": 0.1}, 0.3)
+    recognizer.update(pinch, 0.32)
+    assert recognizer.update(pinch, 0.53)[0] == ["pinch"]

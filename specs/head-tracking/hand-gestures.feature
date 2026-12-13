@@ -222,6 +222,10 @@ Feature: Hand shapes as gesture conditions
       And the score "leftHandFist" is 0.0
       And the score "leftHandOpen" is 0.0
 
+    Scenario: A command requires a straight finger on one side
+      Given only the right hand is visible
+      Then a maximum on left index curl alone cannot trigger a command
+
     Scenario: An exclusive pair fires with the other hand out of frame
       Given the gesture "left_only_fist" needs "leftHandFist" above 0.8 and "rightHandFist" below 0.3
       When only a left hand is scored, with every finger folded
@@ -272,6 +276,12 @@ Feature: Hand shapes as gesture conditions
       When a left hand enters the frame with every finger folded
       Then the gesture "right_open" is not released
       And the gesture "left_fist" fires
+
+    Scenario: A hand opens briefly between pinches
+      Given an open palm requires a hold
+      When a pinch ends and the fingers extend
+      Then the transition does not count toward the open palm hold
+      And the next pinch keeps its usual timing
 
     Scenario: A one-handed gesture needs no gate against the other hand
       # The misfire guard is handHigh together with a dwell, both of which describe one hand

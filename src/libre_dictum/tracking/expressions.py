@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -139,10 +140,11 @@ class Baseline:
 
 
 def normalised(scores: Mapping[str, float], levels: Mapping[str, float]) -> dict[str, float]:
-    """Every score as its rise from this face's own resting level, clamped to [0, 1]."""
-    if not levels:
-        return dict(scores)
-    return {name: _rise(value, levels.get(name, 0.0)) for name, value in scores.items()}
+    return {
+        name: _rise(value, levels[name]) if name in levels else value
+        for name, value in scores.items()
+        if math.isfinite(value)
+    }
 
 
 def _rise(value: float, idle: float) -> float:

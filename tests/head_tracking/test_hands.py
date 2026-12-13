@@ -339,6 +339,12 @@ class TestWhereTheHandIs:
 
 
 class TestSides:
+    def test_a_missing_side_cannot_satisfy_a_maximum_on_its_own(self):
+        recognizer = GestureRecognizer({"straight": {"leftHandIndexCurl": {"max": 0.1}}})
+        assert recognizer.update(scores([hand(side="left")])) == (["straight"], [])
+        assert recognizer.update(scores([hand(side="right")])) == ([], ["straight"])
+        assert recognizer.update(scores([hand(side="")])) == ([], [])
+
     def test_a_right_hand_reports_right_suffixed_scores(self):
         reported = scores([hand(side="right")])
         assert reported["handIsRight"] == 1.0

@@ -121,6 +121,11 @@ class TestTheIdleBaseline:
 
 
 class TestNormalisingAgainstThisFaceSRest:
+    @pytest.mark.parametrize("levels", [{}, {"jawOpen": 0.1}])
+    def test_a_nonfinite_score_is_absent(self, levels):
+        readings = {"jawOpen": float("nan"), "eyeBlinkLeft": float("inf"), "mouthPucker": 0.9}
+        assert normalised(readings, levels) == {"mouthPucker": 0.9}
+
     def test_a_score_becomes_its_rise_from_that_feature_s_own_resting_level(self):
         levels = {"eyeBlinkLeft": 0.305, "eyeBlinkRight": 0.394}
         rise = normalised({"eyeBlinkLeft": 0.55, "eyeBlinkRight": 0.55}, levels)
