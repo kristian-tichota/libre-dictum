@@ -105,7 +105,10 @@ class PedalWatcher:
         """Read reports until asked to stop."""
         length, timeout = self.settings.report_length, self.settings.read_timeout_ms
         while not self._stop.is_set():
-            report = device.read(length, timeout)
+            try:
+                report = device.read(length, timeout)
+            except OSError as exc:
+                raise DeviceError(f"Cannot read the pedal board. {exc}") from exc
             if not report:
                 continue
 

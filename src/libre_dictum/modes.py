@@ -74,6 +74,7 @@ class ModeManager:
         self._load_settings = settings_loader
         self._streams: dict[str, RecognitionStream] = {}
         self._failures: dict[str, BaseException] = {}
+        self._waiting: dict[str, RecognitionStream] = {}
         self._lock = executor.command_lock
         self._entering: set[str] = set()
         self._exiting: set[str] = set()
@@ -118,12 +119,13 @@ class ModeManager:
     def stop(self) -> None:
         """Stop every stream."""
         with self._lock:
-            for name, stream in self._streams.items():
+            for name, stream in (self._streams | self._waiting).items():
                 try:
                     stream.stop()
                 except Exception:  # noqa: BLE001 - one stubborn stream must not block the rest
                     logger.exception("Mode %r did not stop cleanly", name)
             self._streams.clear()
+            self._waiting.clear()
             self._layer[Layer.VOICE] = None
 
     def _open_stream(self, mode: ModeSettings) -> RecognitionStream | None:
@@ -138,16 +140,40 @@ class ModeManager:
                 on_microphone=self._on_microphone,
                 on_timeout=partial(self._timed_out, mode.name),
             )
-            stream.start()
-        except Exception as exc:  # noqa: BLE001 - one mode's problem, not the session's
+        except Exception as exc:  # noqa: BLE001
             logger.exception("Mode %r will not run", mode.name)
-            self._failures[mode.name] = exc
-            self._streams.pop(mode.name, None)
+            self._failures[mode.name] = exc.with_traceback(None)
             return None
 
-        self._failures.pop(mode.name, None)
-        self._streams[mode.name] = stream
+        return self._start_stream(mode.name, stream)
+
+    def _start_stream(self, name: str, stream: RecognitionStream) -> RecognitionStream | None:
+        try:
+            stream.start()
+        except Exception as exc:  # noqa: BLE001
+            if name not in self._waiting:
+                logger.exception("Cannot start audio for mode %r. Retrying automatically.", name)
+            self._failures[name] = exc.with_traceback(None)
+            self._waiting[name] = stream
+            return None
+
+        if self._waiting.pop(name, None) is not None:
+            logger.info("Audio recovered for mode %r", name)
+        self._failures.pop(name, None)
+        self._streams[name] = stream
         return stream
+
+    def retry_audio(self) -> None:
+        """Retry microphone startup without rebuilding recognizers."""
+        with self._lock:
+            if not self._waiting:
+                return
+            for name, stream in tuple(self._waiting.items()):
+                self._start_stream(name, stream)
+            if self.active is None and self._streams:
+                self._activate(self._first_available(self.settings.starting_for(Layer.VOICE)))
+                self._resettle_layers()
+                self._publish_layers()
 
     def _first_available(self, preferred: str | None) -> str | None:
         """preferred if its recognizer came up, otherwise any mode that did."""
@@ -156,7 +182,7 @@ class ModeManager:
 
         fallback = next(iter(self._streams), None)
         if fallback is None:
-            logger.error("No mode started; nothing will be recognized until a reload fixes it")
+            logger.error("No voice mode is running")
         else:
             logger.warning("Mode %r is unavailable; starting in %r instead", preferred, fallback)
         return fallback
@@ -416,6 +442,7 @@ class ModeManager:
                 self._streams.pop(name).stop()
             for name in set(self._failures) - set(settings.modes):
                 self._failures.pop(name)
+                self._waiting.pop(name, None)
 
             for name, mode in settings.modes.items():
                 old = previous_settings.modes.get(name)
@@ -424,6 +451,11 @@ class ModeManager:
                 ) == _stream_signature(mode, settings)
                 if unchanged and name in self._streams and self._streams[name].failure is None:
                     continue
+                if unchanged and name in self._waiting:
+                    self._start_stream(name, self._waiting[name])
+                    continue
+                self._waiting.pop(name, None)
+                self._failures.pop(name, None)
                 self._replace_stream(mode)
 
             if self._indicator:
@@ -468,5 +500,7 @@ class ModeManager:
     def failed_modes(self) -> dict[str, BaseException]:
         """Modes that are not listening, and why: never started, or their thread died."""
         failed = dict(self._failures)
-        failed.update({n: s.failure for n, s in self._streams.items() if s.failure is not None})
+        failed.update(
+            {n: s.failure for n, s in self._streams.copy().items() if s.failure is not None}
+        )
         return failed

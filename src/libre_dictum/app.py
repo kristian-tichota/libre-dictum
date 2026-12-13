@@ -333,8 +333,9 @@ class Application:
 
     def _watch_health(self) -> None:
         while not self._shutdown.wait(HEALTH_INTERVAL_SECONDS):
-            scheduling.sweep()
             try:
+                scheduling.sweep()
+                self.modes.retry_audio()
                 self.refresh_health()
             except Exception:  # noqa: BLE001 - the watchdog outlives everything it watches
                 logger.exception("Health check failed")

@@ -277,3 +277,35 @@ def test_nested_switch_leaves_only_the_final_recognizer_listening(running_modes,
     manager.switch("dictate mode")
     assert manager.active == "third mode"
     assert [name for name, stream in manager.streams.items() if stream.enabled] == ["third mode"]
+
+
+def test_microphone_recovery_reuses_loaded_models(executor, settings_of):
+    built = []
+    available = set()
+
+    class Stream(FakeStream):
+        def start(self):
+            if self.mode.name not in available:
+                raise OSError("no microphone")
+            super().start()
+
+    def factory(*args, **kwargs):
+        stream = Stream(*args, **kwargs)
+        built.append(stream)
+        return stream
+
+    manager = ModeManager(
+        settings_of(CONFIG), executor=executor, on_text=lambda _: None, stream_factory=factory
+    )
+    manager.start()
+    assert manager.active is None
+    manager.retry_audio()
+    assert len(manager.failed_modes()) == 3
+    available.add("third mode")
+    manager.retry_audio()
+    assert manager.active == manager.layer_state().voice == "third mode"
+    available.update(CONFIG["modes"])
+    manager.retry_audio()
+    assert manager.failed_modes() == {}
+    assert len(built) == 3
+    assert [s.mode.name for s in built if s.enabled] == ["third mode"]

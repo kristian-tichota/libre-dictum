@@ -138,3 +138,31 @@ class TestReading:
 
         assert watcher.failure is None
         assert "recovered" in caplog.text
+
+
+def test_unplugged_board_releases_and_reopens():
+    events = []
+    watcher = PedalWatcher(PedalSettings(), callback=events.append, retry_delays=(0.0,))
+    opened = []
+
+    class Device:
+        def __init__(self):
+            opened.append(self)
+            self.reports = [[0, 0, 0, 0, 1, 0, 0, 0]]
+
+        def read(self, length, timeout):
+            if len(opened) > 1:
+                watcher._stop.set()
+                return [0] * length
+            if self.reports:
+                return self.reports.pop()
+            raise OSError("device removed")
+
+        def close(self):
+            pass
+
+    watcher._open = Device
+    run(watcher)
+    assert len(opened) == 2
+    assert watcher.failure is None
+    assert [event.describe() for event in events] == ["left down", "left up (owed)"]
