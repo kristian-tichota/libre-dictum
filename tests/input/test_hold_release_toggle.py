@@ -77,3 +77,8 @@ class TestModifierBookkeeping:
         executor.execute("ctrl + c")
         assert executor.state.modifiers_held == []
         assert executor.state.keys_held == []
+
+    def test_repeated_taps_and_explicit_release_leave_no_pending_modifier(self, executor, backend):
+        executor.execute("ctrl + ctrl + release(ctrl) + a")
+        assert executor.held().empty
+        assert backend.sequence == "ctrl↓ ctrl↑ a↓ a↑"

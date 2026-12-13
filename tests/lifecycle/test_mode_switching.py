@@ -265,3 +265,15 @@ class TestRedundantSwitch:
         assert backend.events == []
         assert modes.active == "dictate mode"
         assert modes.previous == "root mode"
+
+
+def test_nested_switch_leaves_only_the_final_recognizer_listening(running_modes, executor):
+    from copy import deepcopy
+
+    config = deepcopy(CONFIG)
+    config["modes"]["dictate mode"]["enter_command"] = "mode(third mode)"
+    manager = running_modes(config)
+    executor._mode_switcher = manager.switch
+    manager.switch("dictate mode")
+    assert manager.active == "third mode"
+    assert [name for name, stream in manager.streams.items() if stream.enabled] == ["third mode"]

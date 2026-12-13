@@ -56,6 +56,15 @@ class InputState:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _Response:
+    input_delay: float
+    type_delay: float
+    origin: Layer | None
+    from_program: bool
+    generation: int
+
+
 class InputExecutor:
     """Runs response strings, serialising every caller."""
 
@@ -81,14 +90,12 @@ class InputExecutor:
         self._recenter = recenter
         self._sleeper = sleeper
         self._sleep = sleep
-        self._lock = threading.RLock()
-        self._report_lock = threading.Lock()
+        self.command_lock = threading.RLock()
+        self._generation = 0
         self._reported = HeldInput()
         self.state = InputState()
         self.typed = 0
-        self._type_delay = DEFAULT_TYPE_DELAY
-        self._origin: Layer | None = None
-        self._from_program = False
+        self._context = _Response(0.01, DEFAULT_TYPE_DELAY, None, False, 0)
         self._verbs: dict[str, Callable[[str], None]] = {
             "mode": self._verb_mode,
             "save": self._verb_save,
@@ -116,25 +123,13 @@ class InputExecutor:
         from_program: bool = False,
     ) -> bool:
         """Run one response string."""
-        with self._lock:
-            self._origin = origin
-            self._from_program = from_program
-            executed = self._execute(
-                response, input_delay=input_delay, type_delay=type_delay, aliases=aliases
-            )
+        with self.command_lock:
+            context = _Response(input_delay, type_delay, origin, from_program, self._generation)
+            executed = self._execute(response, context, aliases)
         self.report_held()
         return executed
 
-    def _execute(
-        self,
-        response: str,
-        *,
-        input_delay: float,
-        type_delay: float,
-        aliases: dict[str, str] | None,
-    ) -> bool:
-        """The body of execute, with the lock already held."""
-        self._type_delay = type_delay
+    def _execute(self, response: str, context: _Response, aliases: dict[str, str] | None) -> bool:
         text = apply_aliases(response, aliases or {})
         if text != response:
             logger.debug("Aliases expanded %r to %r", response, text)
@@ -151,18 +146,45 @@ class InputExecutor:
             return False
 
         logger.debug("Executing %r as %s", response, tokens)
-        for token in tokens:
-            self._run_token(token, input_delay)
+        self._run_tokens(tokens, context)
         return True
+
+    def _run_tokens(self, tokens: tuple[Token, ...], context: _Response) -> None:
+        previous, self._context = self._context, context
+        try:
+            for index, token in enumerate(tokens):
+                if isinstance(token, VerbToken) and token.verb == "script":
+                    threading.Thread(
+                        target=self._run_script,
+                        args=(token, tokens[index + 1 :], context),
+                        name="script",
+                        daemon=True,
+                    ).start()
+                    return
+                self._run_token(token, context.input_delay)
+        finally:
+            self._context = previous
+
+    def _run_script(
+        self, token: VerbToken, remaining: tuple[Token, ...], context: _Response
+    ) -> None:
+        self._run_verb(token)
+        if remaining:
+            with self.command_lock:
+                if context.generation != self._generation:
+                    return
+                self._run_tokens(remaining, context)
+            self.report_held()
 
     def release_all(self) -> None:
         """Release every held key and modifier: the recovery path, and part of shutdown."""
-        with self._lock:
+        with self.command_lock:
             self._release_all()
         self.report_held()
 
     def _release_all(self) -> None:
         """The body of release_all, with the lock already held."""
+        self._generation += 1
         for key in (*self.state.keys_held, *self.state.modifiers_held):
             self._backend.release(key)
         self.state.keys_held.clear()
@@ -170,13 +192,13 @@ class InputExecutor:
 
     def clear_saved(self) -> None:
         """Forget the pending saved value."""
-        with self._lock:
+        with self.command_lock:
             self.state.saved_value = None
         self.report_held()
 
     def panic(self) -> None:
         """Release everything and forget any saved value."""
-        with self._lock:
+        with self.command_lock:
             logger.info(
                 "Panic: releasing %d held key(s) and %d pending modifier(s)",
                 len(self.state.keys_held),
@@ -188,7 +210,7 @@ class InputExecutor:
 
     def held(self) -> HeldInput:
         """A snapshot of everything still down, for a display, a log or a test."""
-        with self._lock:
+        with self.command_lock:
             return self.state.snapshot()
 
     def report_held(self) -> HeldInput:
@@ -196,8 +218,8 @@ class InputExecutor:
         if self._on_held_change is None:
             return self.held()
 
-        with self._report_lock:
-            snapshot = self.held()
+        with self.command_lock:
+            snapshot = self.state.snapshot()
             if snapshot == self._reported:
                 return snapshot
             self._reported = snapshot
@@ -226,14 +248,17 @@ class InputExecutor:
             if key in self.state.keys_held:
                 return
 
+            if key in self.state.modifiers_held:
+                if action is KeyAction.HOLD:
+                    self.state.modifiers_held.remove(key)
+                    self.state.keys_held.append(key)
+                return
             self._count(key)
             self._backend.press(key)
             self._sleep(input_delay)
 
             if action is KeyAction.HOLD:
                 self.state.keys_held.append(key)
-                if key in self.state.modifiers_held:
-                    self.state.modifiers_held.remove(key)
                 return
 
             if key in MODIFIER_KEYS:
@@ -247,6 +272,8 @@ class InputExecutor:
         if action is KeyAction.RELEASE:
             if key in self.state.keys_held:
                 self.state.keys_held.remove(key)
+            elif key in self.state.modifiers_held:
+                self.state.modifiers_held.remove(key)
             else:
                 logger.debug("release(%s) ignored: the key was not held", key)
             return
@@ -276,7 +303,7 @@ class InputExecutor:
         if self._mode_switcher is None:
             logger.warning("mode(%s) ignored: no mode switcher is wired up", argument)
             return
-        self._mode_switcher(argument, self._from_program)
+        self._mode_switcher(argument, self._context.from_program)
 
     def _verb_hud(self, argument: str) -> None:
         """Ask the on-screen display to show something."""
@@ -306,7 +333,7 @@ class InputExecutor:
             verb = "sleep" if asleep else "wake"
             logger.warning("%s(%s) ignored: no sleep switch is wired up", verb, argument)
             return
-        self._sleeper(argument, asleep, self._origin, self._from_program)
+        self._sleeper(argument, asleep, self._context.origin, self._context.from_program)
 
     def _verb_lock(self, argument: str) -> None:
         """Keep the layers programs set, adding the commands of the modes argument names."""
@@ -340,7 +367,15 @@ class InputExecutor:
         except ValueError:
             logger.warning("exec(%s) has unbalanced quotes; splitting on spaces", argument)
             command = argument.split(" ")
-        subprocess.run(command, check=False)
+        child = subprocess.Popen(command)
+        threading.Thread(
+            target=self._wait_for_program, args=(child, command[0]), name="program", daemon=True
+        ).start()
+
+    @staticmethod
+    def _wait_for_program(child: subprocess.Popen, program: str) -> None:
+        status = child.wait()
+        logger.debug("Program %r exited with status %d", program, status)
 
     def _verb_python(self, argument: str) -> None:
         exec(argument, {"__name__": "libre_dictum.response"})  # noqa: S102 - by design
@@ -372,14 +407,14 @@ class InputExecutor:
                     shift_down = needs_shift
                 self._backend.press(key)
                 self._backend.release(key)
-                self._sleep(self._type_delay)
+                self._sleep(self._context.type_delay)
         finally:
             if shift_down != was_down:
                 if was_down:
                     self._backend.press("shift")
                 else:
                     self._backend.release("shift")
-            self._release_pending_modifiers(self._type_delay)
+            self._release_pending_modifiers(self._context.type_delay)
 
     def _verb_script(self, argument: str) -> None:
         name, *arguments = argument.split(SCRIPT_ARGUMENT_SEPARATOR)

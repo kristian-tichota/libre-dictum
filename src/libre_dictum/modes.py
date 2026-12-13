@@ -74,7 +74,9 @@ class ModeManager:
         self._load_settings = settings_loader
         self._streams: dict[str, RecognitionStream] = {}
         self._failures: dict[str, BaseException] = {}
-        self._lock = threading.RLock()
+        self._lock = executor.command_lock
+        self._entering: set[str] = set()
+        self._exiting: set[str] = set()
 
     def start(self, *, cancelled: threading.Event | None = None) -> None:
         """Build and start every stream, then enable the starting mode of every layer."""
@@ -287,7 +289,14 @@ class ModeManager:
         leaving = self.active_mode
         if leaving is not None:
             self._streams[leaving.name].disable()
-            self._run(leaving, leaving.exit_command)
+            if leaving.name not in self._exiting:
+                self._exiting.add(leaving.name)
+                try:
+                    self._run(leaving, leaving.exit_command)
+                finally:
+                    self._exiting.remove(leaving.name)
+                if self.active != leaving.name:
+                    return
 
         self._before[Layer.VOICE] = self._layer[Layer.VOICE]
         self._activate(resolved)
@@ -346,7 +355,14 @@ class ModeManager:
             return
 
         entering = self.settings.modes[name]
-        self._run(entering, entering.enter_command)
+        if name not in self._entering:
+            self._entering.add(name)
+            try:
+                self._run(entering, entering.enter_command)
+            finally:
+                self._entering.remove(name)
+        if self.active != name:
+            return
         self._streams[name].enable()
         logger.info("Active mode: %s", name)
 
