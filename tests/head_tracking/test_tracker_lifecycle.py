@@ -126,3 +126,26 @@ class TestCaptureSettings:
         tracker_module._apply_capture_settings(capture, CaptureSettings(None, None, None, None))
 
         assert cv2.CAP_PROP_FRAME_WIDTH not in capture.properties
+
+
+def test_bright_frames_preserve_colour_and_detail():
+    import numpy as np
+
+    frame = np.random.default_rng(42).integers(0, 256, (60, 80, 3), dtype=np.uint8)
+    image = tracker_module.camera_image(frame)
+    np.testing.assert_array_equal(image.numpy_view(), frame[:, :, ::-1])
+
+
+def test_dim_frames_gain_contrast_without_amplifying_pixel_noise():
+    import numpy as np
+
+    frame = np.full((60, 80, 3), 20, dtype=np.uint8)
+    frame[:, 40:] = 40
+    frame[::2] += 6
+    frame[20:30, 20:30] = 255
+    image = tracker_module.camera_image(frame)
+    result = image.numpy_view()
+    assert result[:, 0].mean() > frame[:, 0].mean()
+    assert result[:, -1].mean() - result[:, 0].mean() > 20
+    assert result[:, 0].std() < frame[:, 0].std()
+    assert result[25, 25, 0] == 255

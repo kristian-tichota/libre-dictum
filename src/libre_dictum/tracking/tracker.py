@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 import cv2
 import mediapipe as mp
@@ -44,6 +45,28 @@ FRAME_TIMEOUT_SECONDS = 2.0
 _READ_RETRY_SECONDS = 0.05
 
 MAX_FRAME_INTERVAL = 0.1
+
+
+_TARGET_LUMA = 90
+
+
+@lru_cache(maxsize=_TARGET_LUMA)
+def _shadow_curve(luma: int) -> np.ndarray:
+    gain = min(3.0, _TARGET_LUMA / max(1, luma))
+    levels = np.arange(256, dtype=np.float32)
+    return np.rint(levels * gain / (1 + (gain - 1) * levels / 255)).astype(np.uint8)
+
+
+def camera_image(frame_bgr: np.ndarray) -> mp.Image:
+    """Reduce noise and lift shadows in dim frames before landmark detection."""
+    sample = cv2.resize(frame_bgr, (48, 32), interpolation=cv2.INTER_NEAREST)
+    luma = round(cv2.mean(cv2.cvtColor(sample, cv2.COLOR_BGR2GRAY))[0])
+    rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    if 0 < luma < _TARGET_LUMA:
+        if luma < 60:
+            rgb = cv2.GaussianBlur(rgb, (3, 3), 0)
+        cv2.LUT(rgb, _shadow_curve(luma), dst=rgb)
+    return mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
 
 def _fourcc_name(code: float) -> str:
@@ -308,11 +331,7 @@ class FaceRotationTracker:
                         logger.info("Head tracking recovered; the pointer is live again")
                         self.failure = None
 
-                    mp_image = mp.Image(
-                        image_format=mp.ImageFormat.SRGB,
-                        data=cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB),
-                    )
-                    # Mediapipe requires strictly increasing timestamps.
+                    mp_image = camera_image(frame_bgr)
                     timestamp_ms = max(int(time.monotonic() * 1000), last_timestamp_ms + 1)
                     last_timestamp_ms = timestamp_ms
 

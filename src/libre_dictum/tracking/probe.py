@@ -4,12 +4,9 @@ import logging
 import sys
 import time
 
-import cv2
-import mediapipe as mp
-
 from ..settings import CaptureSettings, HandTrackingSettings
 from .hands import PrimaryHand, report
-from .tracker import HandLandmarker, hand_options, hands_from, open_camera
+from .tracker import HandLandmarker, camera_image, hand_options, hands_from, open_camera
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +39,7 @@ def watch_hands(
                     print("the camera stopped returning frames", file=sys.stderr)
                     return 1
 
-                image = mp.Image(
-                    image_format=mp.ImageFormat.SRGB,
-                    data=cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB),
-                )
+                image = camera_image(frame_bgr)
                 timestamp_ms = max(int(time.monotonic() * 1000), last_timestamp_ms + 1)
                 last_timestamp_ms = timestamp_ms
 

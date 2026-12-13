@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any, TextIO
 
 import cv2
-import mediapipe as mp
 
 from ..settings import CaptureSettings, HandTrackingSettings
 from .hands import ratios
@@ -31,7 +30,7 @@ from .takes import (
     read_frames,
     remaining,
 )
-from .tracker import HandLandmarker, hand_options, hands_from, open_camera
+from .tracker import HandLandmarker, camera_image, hand_options, hands_from, open_camera
 
 logger = logging.getLogger(__name__)
 
@@ -247,10 +246,7 @@ class _Session:
             print("\nthe camera stopped returning frames", file=sys.stderr)
             return None
 
-        image = mp.Image(
-            image_format=mp.ImageFormat.SRGB,
-            data=cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB),
-        )
+        image = camera_image(frame_bgr)
         timestamp_ms = max(int(time.monotonic() * 1000), self._last_timestamp_ms + 1)
         self._last_timestamp_ms = timestamp_ms
         result = self._landmarker.detect_for_video(image, timestamp_ms)

@@ -23,7 +23,7 @@ from .screenmap import (
     Settling,
     grid_of,
 )
-from .tracker import FaceLandmarker, extract_yaw_pitch, face_options, open_camera
+from .tracker import FaceLandmarker, camera_image, extract_yaw_pitch, face_options, open_camera
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +115,7 @@ def _run(
     settings: HeadTrackingSettings,
 ) -> list[Sample]:
     """One pass over the dots, returning the ones that settled."""
-    import cv2  # noqa: PLC0415 - the camera extra, imported where the camera is
-    import mediapipe as mp  # noqa: PLC0415
-
+    last_timestamp_ms = 0
     samples: list[Sample] = []
     for index, (x, y) in enumerate(grid, start=1):
         first = index == 1
@@ -138,10 +136,9 @@ def _run(
             ok, frame = device.read()
             if not ok:
                 continue
-            image = mp.Image(
-                image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            )
-            result = landmarker.detect_for_video(image, int(clock() * 1000))
+            image = camera_image(frame)
+            last_timestamp_ms = max(int(clock() * 1000), last_timestamp_ms + 1)
+            result = landmarker.detect_for_video(image, last_timestamp_ms)
             pose = _pose_of(result)
             now = clock()
 
