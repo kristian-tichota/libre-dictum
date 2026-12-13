@@ -770,6 +770,7 @@ class Application:
     def _sync_head_tracking(self) -> None:
         """Bring head tracking in line with the configuration, restarting a dead tracker."""
         settings = self.settings.head_tracking
+        self._faults.pop(HEAD_SUBSYSTEM, None)
         if settings is None:
             if self._tracker is not None:
                 self._tracker.stop()
@@ -777,20 +778,29 @@ class Application:
             return
 
         if self._tracker is not None:
-            if self._tracker.running and self._tracker.settings == settings:
+            if (
+                self._tracker.running
+                and self._tracker.settings == settings
+                and self._tracker.hand_failure is None
+            ):
                 return
             self._tracker.stop()
             self._tracker = None
 
-        tracker = self._create_tracker(settings)
-        if tracker is not None:
-            self._tracker = tracker
-            tracker.start()
+        try:
+            self._tracker = self._create_tracker(settings)
+            if self._tracker is not None:
+                self._tracker.start()
+        except Exception as exc:  # noqa: BLE001
+            self._tracker = None
+            self._faults[HEAD_SUBSYSTEM] = _describe(exc)
+            logger.exception("Head tracking could not start")
 
     def _create_tracker(self, settings: HeadTrackingSettings) -> FaceRotationTracker | None:
         try:
             from .tracking import FaceRotationTracker
         except ImportError as exc:
+            self._faults[HEAD_SUBSYSTEM] = _describe(exc)
             logger.warning(
                 "Head tracking disabled (%s). It needs opencv-python and mediapipe: "
                 "uv sync --extra head-tracking",

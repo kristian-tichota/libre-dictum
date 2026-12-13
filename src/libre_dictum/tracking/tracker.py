@@ -41,6 +41,7 @@ GATE_INTERVAL_SECONDS = 0.05
 RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 16.0)
 
 FRAME_TIMEOUT_SECONDS = 2.0
+SIGNAL_TIMEOUT_SECONDS = 0.25
 
 _READ_RETRY_SECONDS = 0.05
 
@@ -255,7 +256,7 @@ class FaceRotationTracker:
         logger.info("Neutral is now yaw %.1f, pitch %.1f", *pose)
 
     def start(self) -> None:
-        if self.running:
+        if self._thread is not None and self._thread.is_alive():
             return
         self._stop.clear()
         self.failure = None
@@ -270,6 +271,7 @@ class FaceRotationTracker:
                 logger.warning(
                     "Head tracking thread is still running after %.0fs; abandoning it", timeout
                 )
+                return
         self._thread = None
 
     @property
@@ -280,14 +282,18 @@ class FaceRotationTracker:
     def _run(self) -> None:
         """Track until asked to stop, retrying a camera that may yet come back."""
         attempts = len(self._retry_delays) + 1
-        for attempt, delay in enumerate((0.0, *self._retry_delays), start=1):
+        attempt = 0
+        while attempt < attempts:
+            delay = self._retry_delays[attempt - 1] if attempt else 0.0
+            self._recovered = False
             if self._stop.wait(delay):
                 return
 
             try:
                 self._track()
                 return
-            except CameraError as exc:
+            except (CameraError, cv2.error) as exc:
+                attempt = 1 if self._recovered else attempt + 1
                 self.failure = exc
                 logger.error("Head tracking: %s (attempt %d of %d)", exc, attempt, attempts)
             except BaseException as exc:  # noqa: BLE001 - a dead camera is not fatal
@@ -306,7 +312,23 @@ class FaceRotationTracker:
             self._pump_frames(capture)
         finally:
             capture.release()
-            self._show_gate(None, time.monotonic())
+            self._reset_tracking()
+
+    def _reset_tracking(self) -> None:
+        released = sorted(self.gestures.active)
+        self.gestures.reset()
+        self._primary.reset()
+        self._hand_scores = {}
+        self._hands = []
+        self._fresh_hands = False
+        self._frames_seen = 0
+        self._pose = self._last_pose_at = None
+        self._smoothing.reset()
+        if not self._stop.is_set() and self.gesture_callback is not None:
+            for name in released:
+                self.gesture_callback(name, False)
+        self._report_held()
+        self._show_gate(None, time.monotonic())
 
     def _open_camera(self) -> cv2.VideoCapture:
         return open_camera(self.settings.camera, self.settings.capture)
@@ -315,19 +337,28 @@ class FaceRotationTracker:
         options = face_options(self.settings)
 
         last_timestamp_ms = 0
-        last_frame = time.monotonic()
         with FaceLandmarker.create_from_options(options) as landmarker:
             hands = self._open_hand_landmarker()
+            last_frame = time.monotonic()
+            first_frame: float | None = None
             try:
                 while not self._stop.is_set():
                     ok, frame_bgr = capture.read()
+                    if self._stop.is_set():
+                        return
+                    now = time.monotonic()
+                    if now - last_frame > SIGNAL_TIMEOUT_SECONDS and self._frames_seen:
+                        self._reset_tracking()
                     if not ok:
-                        if time.monotonic() - last_frame > FRAME_TIMEOUT_SECONDS:
+                        if now - last_frame > FRAME_TIMEOUT_SECONDS:
                             raise CameraError("the camera stopped returning frames")
                         self._stop.wait(_READ_RETRY_SECONDS)
                         continue
 
-                    last_frame = time.monotonic()
+                    if first_frame is None:
+                        first_frame = now
+                    elif now - first_frame >= FRAME_TIMEOUT_SECONDS:
+                        self._recovered = True
                     if self.failure is not None:
                         logger.info("Head tracking recovered; the pointer is live again")
                         self.failure = None
@@ -341,7 +372,10 @@ class FaceRotationTracker:
                         hands = None
                     self._frames_seen += 1
 
-                    self._handle_result(landmarker.detect_for_video(mp_image, timestamp_ms))
+                    result = landmarker.detect_for_video(mp_image, timestamp_ms)
+                    if not self._stop.is_set():
+                        self._handle_result(result)
+                    last_frame = time.monotonic()
             finally:
                 if hands is not None:
                     hands.close()
@@ -352,7 +386,9 @@ class FaceRotationTracker:
         if settings is None:
             return None
         try:
-            return HandLandmarker.create_from_options(hand_options(settings))
+            landmarker = HandLandmarker.create_from_options(hand_options(settings))
+            self.hand_failure = None
+            return landmarker
         except BaseException as exc:  # noqa: BLE001 - a dead hand model is not fatal
             self.hand_failure = exc
             logger.exception(
@@ -370,6 +406,9 @@ class FaceRotationTracker:
 
         try:
             result = landmarker.detect_for_video(image, timestamp_ms)
+            ordered = self._primary.order(hands_from(result))
+            self._hand_scores = hand_scores(ordered, calibration=settings.calibration)
+            self._hands = ordered
         except BaseException as exc:  # noqa: BLE001 - a dead hand model is not fatal
             self.hand_failure = exc
             self._hand_scores = {}
@@ -378,9 +417,6 @@ class FaceRotationTracker:
             logger.exception("Hand scores stopped; facial gestures and the pointer carry on")
             return False
 
-        ordered = self._primary.order(hands_from(result))
-        self._hand_scores = hand_scores(ordered, calibration=settings.calibration)
-        self._hands = ordered
         return True
 
     def _handle_result(self, result) -> None:  # noqa: ANN001 - mediapipe result type

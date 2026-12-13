@@ -878,3 +878,17 @@ class TestFindingTheHandModel:
 
         assert main_module._watch_hand_scores(tmp_path, "") == 1
         assert "enable_head_tracking" in caplog.text
+
+
+def test_camera_loss_releases_gestures_and_forgets_hand_samples():
+    events = []
+    subject = tracker(gestures={"fist": {"handFist": {"min": 0.6}}}, hands=True, events=events)
+    subject._read_hands(FakeLandmarker(HandResult([FIST])), object(), 0)
+    subject._frames_seen += 1
+    subject._handle_result(FaceResult())
+    subject._reset_tracking()
+    subject._handle_result(FaceResult())
+    assert events == [("fist", True), ("fist", False)]
+    subject._read_hands(FakeLandmarker(HandResult([FIST])), object(), 1)
+    subject._handle_result(FaceResult())
+    assert pressed(events) == ["fist", "fist"]

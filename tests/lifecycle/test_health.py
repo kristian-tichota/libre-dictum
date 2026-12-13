@@ -176,6 +176,28 @@ class TestHeadTrackingRecovery:
         yield application
         application.stop()
 
+    def test_tracker_failure_leaves_voice_running_and_retries_on_reload(self, app):
+        def fail(settings):
+            raise RuntimeError("tracker failed")
+
+        app._create_tracker = fail
+        app.start()
+        assert app.refresh_health().reason("head tracking") == "tracker failed"
+        assert app.modes.active == "root mode"
+        app._create_tracker = FakeTracker
+        app.reload()
+        assert app._tracker.running
+        assert app.indicator.fault is None
+
+    def test_reload_recovers_hand_tracking(self, app):
+        app.start()
+        tracker = app._tracker
+        tracker.hand_failure = RuntimeError("hand tracking failed")
+        app.reload()
+        assert not tracker.running
+        assert app._tracker.running
+        assert app._tracker.hand_failure is None
+
     def test_head_tracking_starts_with_the_app(self, app):
         app.start()
 

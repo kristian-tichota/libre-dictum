@@ -149,3 +149,16 @@ def test_dim_frames_gain_contrast_without_amplifying_pixel_noise():
     assert result[:, -1].mean() - result[:, 0].mean() > 20
     assert result[:, 0].std() < frame[:, 0].std()
     assert result[25, 25, 0] == 255
+
+
+def test_recovery_restores_the_retry_budget():
+    tracker, attempts = build(3, retry_delays=(0.0, 0.0))
+    attempt = tracker._track
+
+    def track():
+        tracker._recovered = len(attempts) == 1
+        attempt()
+
+    tracker._track = track
+    run(tracker)
+    assert len(attempts) == 4
