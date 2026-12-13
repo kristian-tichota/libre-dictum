@@ -31,16 +31,10 @@ max_clients=, write_timeout=)` and `ControlService(path, handler, timeout=)`.
 The `↓` and `↑` notation for press and release is borrowed from `specs/`, so a scenario and its test
 read alike.
 
-## Layouts without a toolkit
+## Display checks
 
-`overlay/hud/window.py` cannot be imported here (gap 7), so a layout MUST be checked by reading what
-it produced rather than by reasoning about it. `--dump` is the routine rather than the fallback,
-because a threshold settled in advance is often wrong on the first inspection of its rows.
-
-```bash
-uv run libre-dictum & uv run libre-dictum-hud --dump   # the drawn content, as text
-uv run libre-dictum-hud --probe                        # what the compositor gave the surfaces
-```
+The display supports text inspection with `--dump` and compositor checks with `--probe`.
+GTK widget tests can run under Xvfb. Layer-shell checks require Wayland.
 
 ## Writing a test
 

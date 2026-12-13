@@ -38,10 +38,8 @@ already in the display's catalogue.
 
 ## Publishing
 
-Every `HudService.set_*` assigns under its own lock and hands the picture to each display's own
-thread. It **MUST NOT** perform I/O: `set_mode` arrives with the modes lock held, and `set_held`
-arrives one statement after the executor lock was released. The latest picture wins, and a changed
-catalogue is written before the state that names it.
+Display updates MUST NOT perform socket I/O on the calling thread. Each display writer
+sends the latest state after its corresponding catalogue.
 
 ## Symptoms
 
@@ -51,7 +49,7 @@ catalogue is written before the state that names it.
 | Nothing responds at all | whether a mechanism is asleep: the chip's italic line, which `overlay.sleep.hide` may have removed |
 | A command stopped working after an edit | `model.check_display` — a generated phrase may have taken it |
 | A command fires twice | `partials.PartialTracker` |
-| A command fires late | a blocked worker; rule 1 in [concurrency.md](concurrency.md) |
+| A command fires late | a blocked worker; [Input processing](concurrency.md#input-processing) |
 | A mode will not activate | `modes._unavailable`, then `failed_modes` |
 | An edit did not take effect | `modes._stream_signature` |
 | The pointer drifts | `PointerFilter.filter`, `ht_dead_angle_*` |

@@ -25,9 +25,9 @@ Anything left down is shown on the tray and the chip. The key names are the alph
 | `toggle(key)` | |
 | `mode(name)` | Moves every layer, whereas `mode(pedal:name)` moves one. See [Input layers](configuration.md#input-layers). |
 | `save(value)` | Remembers a value for the **next** command. |
-| `exec(program arg)` | Arguments split the way a shell would, so quotes work. |
+| `exec(program arg)` | Launches a program and continues immediately. Quotes preserve spaces in arguments. |
 | `python(code)` | Evaluates the code in a namespace of its own. |
-| `script(name;;arg;;arg)` | Imports `scripts.name` from the configuration directory and calls its `script(*args)`. The directory is created and placed on `sys.path` at startup, so it needs no `__init__.py`. A script that raises is logged with a traceback, and the recognizer continues to run. [`examples/scripts/copy.py`](../../examples/scripts/copy.py) answers `script(copy;;some text)`. |
+| `script(name;;arg;;arg)` | Calls `scripts.name.script(*args)` on a worker. Later tokens in the response wait for completion. See the [copy example](../../examples/scripts/copy.py). |
 | `type(text)` | One key code per character. |
 | `hud(target)` | Accepts `chip`, `sheet`, `open`, `close`, `modes`, `pedals`, `gestures`, `meters` and `group:<name>`. Checked at load, where a misspelling lists the alternatives, although `group:` produces only a warning, because deleting one command merges a two-command family into `misc`. With no display running the verb warns and the rest of the response still runs. |
 | `tell(name)` | Sends `name` once to every connected display, which acts on the names it knows and ignores the rest. With no display running the verb warns. |

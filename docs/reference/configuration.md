@@ -280,7 +280,8 @@ Each is hoisted only into a mode of its own type, which is how one template conf
 
 ## Head tracking
 
-There is one global switch and one camera. Every setting below is global with a per-mode override.
+Live tracking and calibration use the same camera processing. Dim frames receive automatic
+shadow correction and noise reduction.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -318,19 +319,9 @@ ordinary gesture condition.
 | `ht_hand_min_tracking_confidence` | number | `0.5` | |
 | `ht_hand_calibration` | object | see [Calibration](#calibration) | Where the 0 and 1 of each score sit. **This is the first thing to suspect when a shape never fires.** |
 
-**Purpose of the stride.** The hand model costs about 11.5 ms against the face model's 1.8 ms,
-within a 60 fps budget of 16.7 ms. Measured on a six-core desktop processor at 640×480, as median
-and worst frame in the loop: face only, 1.8 / 3.4; stride 1, 12.0 / 16.4; stride 2, 6.5 / 12.9;
-**stride 4, 2.1 / 14.2, giving hands at 15 Hz**; stride 8, 1.9 / 13.9. At the default the typical
-frame is untouched and the strided frame still fits the budget. A rate of 15 Hz is indistinguishable
-from immediate for a shape held 200 to 400 ms. Under load the median does not move and only the
-strided frame does, so a transcription burst costs gesture *latency*, roughly 67 ms rising to 90 ms,
-rather than pointer precision.
-
-Between strided frames **the last scores stand**, so a gesture mixing hand and face conditions, and
-its `hold`, see a steady picture. The pointer is unaffected, because speed is expressed per second
-and a longer frame interval therefore moves it the same distance. A hand model that fails costs hand
-scores only, and is reported separately.
+Between samples, the display retains the latest hand scores. A gesture that requires a
+hand MUST receive a fresh sample before activation. A higher stride reduces processing
+load and increases the interval between samples.
 
 ### Which camera
 
@@ -499,21 +490,15 @@ re-arms when any feature crosses its `release`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `hold` | number | `0` | Milliseconds for which the conditions MUST hold **continuously**. |
+| `hold` | number | `0` | Required activation time in milliseconds. |
 | *feature name* | object | — | Accepts `min`, `max` and `release`. At least one of `min` and `max` is required. |
 
-**`hold` is what prevents a gesture firing on the way *into* another one.** Every gesture that
-matches a frame fires, and no expression is perfectly symmetric, so an expression ramping up passes
-through a state in which one side has moved and the other has not. A `hold` of 200 to 300 ms closes
-that class of misfire. It is also the *only* mechanism that keeps a gesture out of ordinary
-activity: measured over five distractor passes, every feature sits near zero for sustained
-stretches, so **a `max` provides distinctness rather than safety**.
+A brief fluctuation between activation and release pauses the hold. The pause does not
+count toward activation. A missing feature, a release or a prolonged pause resets the hold.
 
-**The more specific gesture wins.** A gesture requiring every condition of another plus at least one
-more suppresses that other, and a narrower gesture already held is *released* rather than left
-stranded. Condition **names** decide this, never thresholds, and only an *active* gesture suppresses,
-never one still serving its `hold`. That is what allows both hands to be used at once: write the
-one-handed shapes against one hand and let the two-handed shape be the wider one.
+A gesture that requires additional features takes precedence over a simpler gesture.
+When both have the same positive hold, the simpler gesture can wait briefly for the
+more specific one to finish. This applies to overlapping one-hand and two-hand gestures.
 
 **A release runs what its press recorded.** A hold outlives the mode it started in, because an
 unqualified `mode()` moves all three layers, so a release looked up afresh would find a mode that

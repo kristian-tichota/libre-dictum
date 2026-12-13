@@ -55,7 +55,7 @@ run time would pull in `evdev`, and the display process need not be in the `inpu
 | What a display is told | `overlay/{model,protocol,service}.py` | `discoverability/` |
 | What another program may run | `control/{protocol,service}.py`, `app._on_control` | `input/control.feature` |
 | What a surface *says* / looks like / is placed as | `overlay/hud/{render,style,motion,compositor}.py` | `discoverability/` |
-| How it is *drawn* | `overlay/hud/window.py` | untested; gap 7 |
+| How it is *drawn* | `overlay/hud/window.py` | [Hardware coverage](../development/known-gaps.md#hardware-coverage) |
 
 `tests/` mirrors `specs/`. **Prefer the pure layer.** The same behaviour placed in `pattern.py`
 receives a fixture-free test, whereas in `vosk_stream.py` it would require a model and therefore

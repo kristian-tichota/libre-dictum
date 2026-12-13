@@ -1,15 +1,12 @@
 # Failure model
 
-Decision 1 states that **failure is degraded, never fatal and never silent.** Exactly one point may
-end the process: `main()`, before anything has started, where a configuration or device problem
-cannot be worked around. After `start()` returns, nothing may take the session down.
-
 ## Scope of a failure
 
 | Failure | Costs | Recovery |
 |---|---|---|
 | Config missing / invalid, model path absent, `/dev/uinput` unwritable, another session running | the process, before start | exit 1 with a message naming the cause |
-| Model or microphone will not open, or the recognizer thread raises | **one mode** | reload phrase |
+| Microphone startup fails | one mode | Automatic retry with the loaded model. |
+| Model loading or recognition fails | **one mode** | reload phrase |
 | Microphone stops delivering (5 s) | one mode | **automatic** when audio returns |
 | Camera will not open or stops (2 s) | head tracking | **automatic** ×5 on `RETRY_DELAYS`, then reload phrase |
 | Tracker raises anything else | head tracking | reload phrase, no retry |
@@ -23,16 +20,6 @@ cannot be worked around. After `start()` returns, nothing may take the session d
 | No `gtk4-layer-shell`, no typelib, or no layer shell in the compositor | **the layer**: one desktop, no keep-above, no click-through | the `ERROR` names the package, the build option or the window rule |
 | A response will not parse, or a script or program raises | one response, or one verb | logged, and the rest of the response still runs |
 | Reload rejected | nothing | `_faults["configuration"]` reaches the tray, and the previous configuration keeps running |
-
-Three of those rows do not hold today: a wrongly typed configuration value, a malformed
-`ht_custom_gestures` block, and a program launched by `exec()`. See
-[known-gaps](../development/known-gaps.md).
-
-## Not failures
-
-A mode with no recognizer is not a failure. `_unavailable` refuses to switch *into* such a mode,
-because no phrase could then leave it. Neither are an absent tray, absent head tracking, no
-connected display, or a sleeping mechanism.
 
 ## Reporting
 
