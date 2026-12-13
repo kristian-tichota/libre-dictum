@@ -221,6 +221,7 @@ class FaceRotationTracker:
         self.meter_callback = meter_callback
         self.wants_meters = wants_meters
         self.hold_floor = hold_floor
+        self._floor = NO_FLOOR
         self.gate_callback = gate_callback
         self.gestures = GestureRecognizer(settings.gesture_definitions)
         self.face_baseline = dict(settings.face_baseline)
@@ -456,6 +457,9 @@ class FaceRotationTracker:
 
         self._write_debug_line(scores)
         floor = self.hold_floor()
+        if floor != self._floor:
+            self.gestures.cancel_pending()
+            self._floor = floor
         now = time.monotonic()
         fired, released = self.gestures.update(
             scores, now, floor.seconds, fresh_hands=self._fresh_hands
@@ -465,6 +469,8 @@ class FaceRotationTracker:
                 logger.debug("Gesture released: %s", gesture)
                 self.gesture_callback(gesture, False)
             for gesture in fired:
+                if self.hold_floor() != floor:
+                    break
                 logger.debug("Gesture fired: %s", gesture)
                 self.gesture_callback(gesture, True)
 

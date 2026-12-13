@@ -574,7 +574,7 @@ class TestTheFloorComesFromTheGestureLayer:
     def test_the_floor_and_the_bound_shapes_are_the_gesture_layers(self, backend, tmp_path):
         floor = self.app(backend, tmp_path)._gesture_hold()
 
-        assert floor == HoldFloor(0.9, frozenset({"pucker"}))
+        assert floor == HoldFloor(0.9, frozenset({"pucker"}), "::page")
 
     def test_a_sleeping_gesture_layer_keeps_the_floor_and_gates_nothing(self, backend, tmp_path):
         from libre_dictum.layers import Layer
@@ -582,7 +582,50 @@ class TestTheFloorComesFromTheGestureLayer:
         application = self.app(backend, tmp_path)
         application._sleep.request([Layer.GESTURE], asleep=True, now=0.0, from_program=True)
 
-        assert application._gesture_hold() == HoldFloor(0.9, frozenset())
+        assert application._gesture_hold() == HoldFloor(0.9, mode="::page", asleep=True)
+
+    @pytest.mark.parametrize(
+        "next_floor", [HoldFloor(mode="edit"), HoldFloor(mode="page", asleep=True)]
+    )
+    def test_a_layer_change_cancels_only_unfinished_holds(self, monkeypatch, next_floor):
+        events = []
+        subject = tracker(
+            gestures={
+                "wink": {"eyeBlinkLeft": {"min": 0.6}},
+                "smile": {"hold": 400, "mouthSmileLeft": {"min": 0.7}},
+            },
+            events=events,
+            floor=HoldFloor(mode="page"),
+        )
+        now = 0.0
+        monkeypatch.setattr(tracker_module.time, "monotonic", lambda: now)
+        expression = FaceResult({"eyeBlinkLeft": 0.8, "mouthSmileLeft": 0.9})
+        subject._handle_result(expression)
+        subject.hold_floor = lambda: next_floor
+        now = 0.41
+        subject._handle_result(expression)
+        assert events == [("wink", True)]
+        now = 0.82
+        subject._handle_result(FaceResult({"mouthSmileLeft": 0.9}))
+        assert events == [("wink", True), ("wink", False), ("smile", True)]
+
+    def test_a_mode_switch_does_not_redirect_a_simultaneous_press(self):
+        subject = tracker(
+            gestures={
+                "wink": {"eyeBlinkLeft": {"min": 0.6}},
+                "smile": {"mouthSmileLeft": {"min": 0.7}},
+            },
+            floor=HoldFloor(mode="page"),
+        )
+        events = []
+
+        def switch(name, pressed):
+            events.append((name, pressed))
+            subject.hold_floor = lambda: HoldFloor(mode="edit")
+
+        subject.gesture_callback = switch
+        subject._handle_result(FaceResult({"eyeBlinkLeft": 0.8, "mouthSmileLeft": 0.9}))
+        assert events == [("wink", True)]
 
 
 class TestAHandModelThatFails:

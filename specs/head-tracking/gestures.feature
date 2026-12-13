@@ -356,6 +356,12 @@ Feature: Facial gestures as commands
       When "mouthPucker" has read 0.95 for 200 milliseconds
       Then the gesture "pucker" fires
 
+    Scenario: The gesture mode changes during a hold
+      Given one gesture has fired and another is pending
+      When the gesture mode changes
+      Then the pending gesture starts its hold again
+      And the active gesture keeps its original release
+
     Scenario: A negative floor is refused at load
       Given a mode with "ht_gesture_hold_seconds" of -1
       When the configuration is loaded

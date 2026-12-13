@@ -25,10 +25,10 @@ HAND_TRANSITION_SECONDS = 0.1
 
 @dataclass(frozen=True, slots=True)
 class HoldFloor:
-    """The least hold every gesture serves, and the gestures whose gate is reported meanwhile."""
-
     seconds: float = 0.0
     gated: frozenset[str] = frozenset()
+    mode: str | None = None
+    asleep: bool = False
 
 
 NO_FLOOR = HoldFloor()
@@ -304,6 +304,9 @@ class GestureRecognizer:
 
     def reset(self) -> None:
         self.active.clear()
+        self.cancel_pending()
+
+    def cancel_pending(self) -> None:
         self._pending.clear()
         self._last_release.clear()
 

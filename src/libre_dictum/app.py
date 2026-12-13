@@ -544,12 +544,16 @@ class Application:
         return self.hud is not None and self.hud.wants_meters
 
     def _gesture_hold(self) -> HoldFloor:
-        """The gesture layer's hold floor and the shapes it binds, asked from the camera thread."""
         mode = self.modes.mode_for(Layer.GESTURE)
-        if mode is None or mode.gesture_hold is None:
+        if mode is None:
             return NO_FLOOR
-        gated = frozenset() if self.asleep(Layer.GESTURE) else frozenset(mode.gestures)
-        return HoldFloor(mode.gesture_hold, gated)
+        asleep = self.asleep(Layer.GESTURE)
+        gated = (
+            frozenset(mode.gestures)
+            if mode.gesture_hold is not None and not asleep
+            else frozenset()
+        )
+        return HoldFloor(mode.gesture_hold or 0.0, gated, mode.name, asleep)
 
     def _on_gate(self, gate: Gate | None) -> None:
         """The gesture serving its hold, or None once none is."""
