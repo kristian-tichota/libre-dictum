@@ -72,11 +72,9 @@ class VoskStream(AudioStream):
             blocksize=int(self.sample_rate * self.block_duration),
         )
 
-    def _on_disabled(self) -> None:
-        self._tracker.reset()
-
     def _on_resumed(self) -> None:
         """Drop the utterance Kaldi was half-way through when the mode was left."""
+        self._tracker.reset()
         self._recognizer.Reset()
 
     def _process(self, block: bytes) -> None:

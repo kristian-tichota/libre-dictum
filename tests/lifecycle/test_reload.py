@@ -224,3 +224,20 @@ class TestRecovery:
         session.manager.reload()
 
         assert executor.state.saved_value is None
+
+
+def test_response_edit_preserves_the_recognizer(session):
+    config = copy.deepcopy(CONFIG)
+    config["modes"]["root mode"]["commands"]["open terminal"] = "ctrl + t"
+    session.reload_with(config)
+    assert session.built == []
+    assert session.manager.active_mode.commands[0].response == "ctrl + t"
+
+
+def test_reload_replaces_a_failed_worker_with_unchanged_settings(session):
+    original = session.streams["root mode"]
+    original.failure = RuntimeError("recognizer stopped")
+    session.reload_with(CONFIG)
+    assert original.stopped
+    assert session.streams["root mode"].enabled
+    assert session.manager.failed_modes() == {}

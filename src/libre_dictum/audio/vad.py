@@ -100,7 +100,7 @@ class VoiceActivityChunker:
         """Return whatever has been accumulated so far and start over."""
         if not self.recording:
             return None
-        audio = np.concatenate(self._chunk, axis=0).flatten()
+        audio = np.concatenate(self._chunk)
         self.reset()
         return audio
 

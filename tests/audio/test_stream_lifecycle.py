@@ -187,6 +187,7 @@ class TestFailure:
         stream.enable()
         stream.explode = True
         stream._queue_block("block")
+        assert wait_for(lambda: stream.failure is not None)
         stream.stop(timeout=2)
 
         assert isinstance(stream.failure, RuntimeError)
@@ -196,6 +197,7 @@ class TestFailure:
         stream.enable()
         stream.explode = True
         stream._queue_block("block")
+        assert wait_for(lambda: stream.failure is not None)
         stream.stop(timeout=2)
 
         assert "will not hear anything else" in caplog.text
@@ -394,3 +396,39 @@ class TestAWorkerThatWasNotRunning:
         stream._check_for_stall()
 
         assert isinstance(stream.failure, RuntimeError)
+
+
+def test_reload_can_stop_the_recognizer_from_its_own_callback(stream):
+    stream.chunk_callback = lambda _: stream.stop()
+    stream.start()
+    worker = stream._worker
+    stream.enable()
+    stream._queue_block("reload")
+    worker.join(timeout=1)
+    assert not worker.is_alive()
+    assert stream.capture.closed
+    assert stream.failure is None
+
+
+def test_switch_discards_inflight_and_queued_speech(stream):
+    entered, resume = threading.Event(), threading.Event()
+    process = stream._process
+
+    def delayed(block):
+        entered.set()
+        resume.wait(1)
+        process(block)
+
+    stream._process = delayed
+    stream.start()
+    stream.enable()
+    stream._queue_block("in flight")
+    assert entered.wait(1)
+    stream._queue_block("queued")
+    stream.disable()
+    stream.enable()
+    stream._queue_block("current")
+    resume.set()
+    assert wait_for(lambda: stream.heard)
+    assert stream.heard == ["current"]
+    assert len(stream.resumed_on) == 2

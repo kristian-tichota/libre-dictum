@@ -176,8 +176,15 @@ class BoundedTranscriber:
         if self.timeout is None:
             return self._transcriber.transcribe(audio, language=language)
         call = _Call(audio, language)
-        threading.Thread(target=self._run, args=(call,), name=self.name, daemon=True).start()
-        if not call.done.wait(self.timeout):
+        deadline = time.monotonic() + self.timeout
+        if not self._busy.acquire(timeout=self.timeout):
+            return None
+        try:
+            threading.Thread(target=self._run, args=(call,), name=self.name, daemon=True).start()
+        except Exception:
+            self._busy.release()
+            raise
+        if not call.done.wait(deadline - time.monotonic()):
             call.abandoned = True
             return None
         if call.error is not None:
@@ -185,15 +192,15 @@ class BoundedTranscriber:
         return call.text
 
     def _run(self, call: _Call) -> None:
-        scheduling.realtime()
-        with self._busy:
-            if call.abandoned:
-                return
-            started = time.monotonic()
-            try:
+        started = time.monotonic()
+        try:
+            scheduling.realtime()
+            if not call.abandoned:
                 call.text = self._transcriber.transcribe(call.audio, language=call.language)
-            except BaseException as exc:  # noqa: BLE001 - raised again on the waiting thread
-                call.error = exc
+        except BaseException as exc:  # noqa: BLE001
+            call.error = exc
+        finally:
+            self._busy.release()
             call.done.set()
         if not call.abandoned:
             return

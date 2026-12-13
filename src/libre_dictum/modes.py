@@ -37,7 +37,8 @@ class ModeIndicator(Protocol):
 def _stream_signature(mode: ModeSettings, settings: AppSettings) -> tuple[object, ...]:
     """What a mode's recognizer is built from."""
     if mode.kind is ModeKind.VOSK:
-        return (mode.kind, mode.vosk, mode.commands, tuple(mode_vocabulary(mode, settings)))
+        patterns = tuple(command.pattern for command in mode.commands)
+        return (mode.kind, mode.vosk, patterns, tuple(mode_vocabulary(mode, settings)))
     return (mode.kind, mode.transformer)
 
 
@@ -405,7 +406,7 @@ class ModeManager:
                 unchanged = old is not None and _stream_signature(
                     old, previous_settings
                 ) == _stream_signature(mode, settings)
-                if name in self._streams and unchanged:
+                if unchanged and name in self._streams and self._streams[name].failure is None:
                     continue
                 self._replace_stream(mode)
 

@@ -82,9 +82,10 @@ class TransformerStream(AudioStream):
         self._note_microphone(self._gauge.reading(transcribing=chunk is not None))
         if chunk is not None:
             self._transcribe(chunk)
-            self._note_microphone(self._gauge.reading())
+            if self._current():
+                self._note_microphone(self._gauge.reading())
 
-    def _on_disabled(self) -> None:
+    def _on_resumed(self) -> None:
         self._chunker.reset()
         self._gauge.reset()
 
@@ -92,6 +93,8 @@ class TransformerStream(AudioStream):
         if audio.size == 0:
             return
         text = self._transcriber.transcribe(audio, language=self.settings.lang)
+        if not self._current():
+            return
         if text is None:
             logger.warning(
                 "Mode %r abandoned an utterance after %gs of transcribing",

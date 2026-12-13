@@ -44,7 +44,8 @@ class AudioStream(ABC):
         self.partial_callback = partial_callback
         self.microphone_callback = microphone_callback
         self.stall_seconds = stall_seconds
-        self.enabled = False
+        self._activation: object | None = None
+        self._processing: object | None = None
         self.failure: BaseException | None = None
 
         self._audio_queue: queue.SimpleQueue = queue.SimpleQueue()
@@ -66,60 +67,73 @@ class AudioStream(ABC):
         self.failure = None
         self._last_block = self._last_check = time.monotonic()
         self._stream = self._open_stream()
-        self._stream.start()
-
-        self._worker = threading.Thread(target=self._run, name=f"{self.name}-worker", daemon=True)
-        self._worker.start()
+        try:
+            self._stream.start()
+            self._worker = threading.Thread(
+                target=self._run, name=f"{self.name}-worker", daemon=True
+            )
+            self._worker.start()
+        except Exception:
+            self._worker = None
+            self._stream.close()
+            self._stream = None
+            raise
 
     def stop(self, timeout: float = 5.0) -> None:
         """Stop the worker and close the microphone."""
         self._stop_event.set()
 
+        self._activation = None
         if self._stream is not None:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
+            stream, self._stream = self._stream, None
+            try:
+                stream.stop()
+            finally:
+                stream.close()
 
-        if self._worker is not None:
-            self._worker.join(timeout=timeout)
-            if self._worker.is_alive():
-                logger.warning(
-                    "Recognizer thread for mode %r is still running after %.0fs; abandoning it",
-                    self.name,
-                    timeout,
-                )
-            self._worker = None
+        worker = self._worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=timeout)
+            if worker.is_alive():
+                logger.warning("Recognizer for mode %r did not stop in %.1fs", self.name, timeout)
+            else:
+                self._worker = None
+        self._note_partial(None)
         self._note_microphone(None)
 
+    @property
+    def enabled(self) -> bool:
+        return self._activation is not None
+
     def enable(self) -> None:
-        self.enabled = True
+        if not self.enabled:
+            self._activation = object()
 
     def disable(self) -> None:
-        self.enabled = False
+        self._activation = None
         self._note_partial(None)
         self._note_microphone(None)
         self._on_disabled()
 
     def _queue_block(self, block: Any) -> None:
-        self._audio_queue.put(block)
+        self._audio_queue.put((self._activation, block))
 
     def _run(self) -> None:
         scheduling.realtime()
         try:
-            processing = False
+            self._processing = None
             while not self._stop_event.is_set():
                 try:
-                    block = self._audio_queue.get(timeout=_QUEUE_TIMEOUT_SECONDS)
+                    activation, block = self._audio_queue.get(timeout=_QUEUE_TIMEOUT_SECONDS)
                 except queue.Empty:
                     self._check_for_stall()
                     continue
 
                 self._note_block()
-                if not self.enabled:
-                    processing = False
+                if activation is None or activation is not self._activation:
                     continue
-                if not processing:
-                    processing = True
+                if self._processing is not activation:
+                    self._processing = activation
                     self._on_resumed()
                 self._process(block)
         except BaseException as exc:  # noqa: BLE001 - a dead worker must not be silent
@@ -153,9 +167,12 @@ class AudioStream(ABC):
             logger.info("Mode %r is hearing audio again", self.name)
             self.failure = None
 
+    def _current(self) -> bool:
+        return self._processing is not None and self._processing is self._activation
+
     def _emit(self, text: str) -> None:
         """Hand recognized text to the dispatcher."""
-        if text and self.chunk_callback:
+        if text and self.chunk_callback and self._current():
             self.chunk_callback(text)
 
     def _note_partial(self, partial: str | None) -> None:
