@@ -1115,3 +1115,27 @@ class TestTheCalibrationDot:
         service.set_dot(None)
 
         assert one.state_where(lambda state: state.dot is None)
+
+
+def test_disconnect_clears_live_gesture_feedback(service, socket_path):
+    from libre_dictum.overlay.hud.client import HudClient
+
+    ready, cleared = threading.Event(), threading.Event()
+
+    def changed():
+        if client.state and client.state.held_gestures:
+            ready.set()
+        elif ready.is_set() and not client.connected:
+            cleared.set()
+
+    client = HudClient(socket_path, on_change=changed)
+    service.set_gestures(("smile",))
+    client.start()
+    try:
+        assert ready.wait(DEADLINE_SECONDS)
+        service.hide()
+        assert cleared.wait(DEADLINE_SECONDS)
+        assert client.state is None
+        assert client.catalogue is None
+    finally:
+        client.stop()

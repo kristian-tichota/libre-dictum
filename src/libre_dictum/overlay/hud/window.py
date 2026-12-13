@@ -83,7 +83,15 @@ class Shell:
         self.library = library
         self.module = _layer_shell()
         self.binding = self.module is not None
-        self.supported = bool(self.binding and self.module.is_supported())
+        from gi.repository import Gdk
+
+        display = Gdk.Display.get_default()
+        self.supported = bool(
+            self.binding
+            and display is not None
+            and display.__gtype__.name != "GdkX11Display"
+            and self.module.is_supported()
+        )
         self.version = 0
         if self.supported:
             reader = getattr(self.module, "get_protocol_version", None)
@@ -185,6 +193,8 @@ class Surface:
                 logger.warning("Could not make the overlay click-through: %s", exc)
 
     def visible(self, showing: bool) -> None:
+        if showing == self.window.get_visible():
+            return
         if showing:
             self.window.present()
             self.pass_input_through()
@@ -497,10 +507,6 @@ class DwellSurface(Surface):
             self._area.queue_draw()
         self.visible(self._allowed and frame is not None)
 
-    def visible(self, showing: bool) -> None:
-        if showing != self.window.get_visible():
-            super().visible(showing)
-
     def _paint(self, _area: Any, context: Any, width: int, height: int) -> None:
         frame = self._frame
         if frame is None or cairo is None:
@@ -656,6 +662,10 @@ class Hud:
         GLib.set_prgname(compositor.APP_ID)
         GLib.set_application_name("libre-dictum")
         Gtk.init()
+        if _monitors() is None:
+            from ...errors import LibreDictumError
+
+            raise LibreDictumError("GTK could not open a display.")
         _install_style(opacity, scale)
 
         self.shell = Shell()
@@ -676,6 +686,7 @@ class Hud:
         self._watch_outputs()
         self.client = HudClient(socket_path or default_socket_path(), on_change=self._changed)
         self._loop = GLib.MainLoop()
+        self._redraw_pending = False
 
     def run(self) -> int:
         """Connect, draw, and block until interrupted."""
@@ -695,7 +706,13 @@ class Hud:
 
     def _changed(self) -> None:
         """A frame arrived, on the reader thread."""
-        GLib.idle_add(self._redraw, priority=GLib.PRIORITY_DEFAULT_IDLE)
+        if not self._redraw_pending:
+            self._redraw_pending = True
+            GLib.idle_add(self._draw_pending, priority=GLib.PRIORITY_DEFAULT_IDLE)
+
+    def _draw_pending(self) -> bool:
+        self._redraw_pending = False
+        return self._redraw()
 
     def _watch_outputs(self) -> None:
         """Re-place the surfaces whenever an output arrives or goes away."""

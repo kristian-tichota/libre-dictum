@@ -107,6 +107,8 @@ class HudClient:
     def _note_disconnected(self) -> None:
         if self.connected:
             self.connected = False
+            self.state = None
+            self.catalogue = None
             self._changed()
 
     def _changed(self) -> None:
